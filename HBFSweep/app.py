@@ -23,7 +23,7 @@ REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent 
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.3"
+APP_VERSION = "0.8.4"
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
 APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
 GiB = 1 << 30
@@ -209,6 +209,11 @@ def write_cfg(path, ov, base_text):
 
 
 def axis_values(a):
+    if "start" not in a and isinstance(a.get("values"), list):      # 이어서 하기: 저장된 축은 값 목록만 있음
+        v = [float(x) for x in a["values"]]
+        if not 1 <= len(v) <= 200 or v != sorted(set(v)):
+            raise ValueError("스윕 값 목록이 잘못됨")
+        return [int(x) for x in v] if a["param"] in INT_PARAMS else v
     s, e, st = float(a["start"]), float(a["end"]), float(a["step"])
     if st <= 0:
         raise ValueError("간격은 0보다 커야 함")
@@ -515,6 +520,9 @@ class Sweep:
         """횟수 파일이 만들어진 점만 집계용 중간 로그를 지움. 실패했거나 집계가 안 된 점은 확인용으로 남김."""
         if not self.spec.get("counts") or not self.spec.get("trim_logs", TRIM_LOGS) or pt["status"] != "done" or "counts_error" in (pt.get("metrics") or {}):
             return
+        for x in d.parent.glob(d.name + "_stopped*"):   # 이어서 해서 끝난 점: 돌다 만 폴더의 집계용 로그도
+            for y in (x, *x.glob("k[0-9]*")):
+                counts.trim_logs(y)
         ds = [d, *sorted(d.glob("k[0-9]*"))]        # k0, k1 …: 연구판 열 루프의 반복 폴더
         if any((x / "plane_counts.csv").is_file() and (x / "block_erase.csv").is_file() for x in ds):
             for x in ds:
@@ -639,7 +647,8 @@ class Sweep:
     def state(self):
         pts = [{k: p.get(k) for k in ("i", "coord", "params", "status", "metrics", "error", "sec", "actual", "placement", "usage")} for p in self.points]
         return {"id": self.id, "axes": self.axes, "spec": self.spec, "points": pts,
-                "started": self.started, "finished": self.finished, "cancelled": self.cancelled, "dir": str(self.dir)}
+                "started": self.started, "finished": self.finished, "cancelled": self.cancelled, "dir": str(self.dir),
+                **({"resumed": self.resumed} if getattr(self, "resumed", None) else {})}
 
     def _save(self):
         with self.lock:
@@ -792,7 +801,7 @@ def store_write(st, workers):
            "id": st["id"], "experiment_key": experiment_key(st["spec"], st["axes"]),
            "spec": st["spec"], "axes": st["axes"], "workers": workers,
            "started": st["started"], "finished": st["finished"], "final": st["finished"] is not None,
-           "wall_s": round((st["finished"] or time.time()) - st["started"], 1),
+           "wall_s": round(active_s(st), 1), **({"resumed": st["resumed"]} if st.get("resumed") else {}),
            "counts": {k: sum(p["status"] == k for p in pts) for k in ("done", "failed", "invalid", "cancelled", "running", "queued")},
            "point_sec_sum": round(sum(secs), 1), "point_sec_mean": round(sum(secs) / len(secs), 1) if secs else None,
            "cpu_s_sum": round(sum(cpu), 1), "points": pts}
@@ -811,7 +820,8 @@ def store_list():
         except Exception:
             continue
         sp = r.get("spec", {})
-        out.append({"device": r.get("device"), "id": r.get("id"), "experiment_key": r.get("experiment_key"),
+        s = SWEEPS.get(r.get("id")) if r.get("device") == DEVICE else None
+        out.append({"stopped": bool(not r.get("final") and s and s.finished), "device": r.get("device"), "id": r.get("id"), "experiment_key": r.get("experiment_key"),
                     "started": r.get("started"), "final": r.get("final"), "wall_s": r.get("wall_s"), "workers": r.get("workers"),
                     "counts": r.get("counts"), "point_sec_mean": r.get("point_sec_mean"), "cpu_s_sum": r.get("cpu_s_sum"),
                     "cpu": (r.get("machine") or {}).get("cpu"), "cpus": (r.get("machine") or {}).get("cpus"),
@@ -884,6 +894,9 @@ CHECK_LOCK = threading.Lock()
 
 
 def queue_check(spec):
+    if spec.get("resume"):
+        s = resume(spec["resume"], bool(spec.get("failed")), check=True)
+        return "이어서: " + spec_label(s), s.todo, s.workers
     """대기열에 넣기 전 검사: 실제 시작과 같은 코드로 임시 폴더에 만들어 봄 (실행은 안 함)."""
     with CHECK_LOCK:
         return _queue_check(spec)
@@ -907,6 +920,8 @@ def _queue_check(spec):
 
 
 def queue_launch(spec):
+    if spec.get("resume"):
+        return resume(spec["resume"], bool(spec.get("failed"))).id
     s = Sweep(spec, clamp_workers(spec))
     SWEEPS[s.id] = s
     return s.id
@@ -917,7 +932,14 @@ def queue_view():
     def st(s):
         c = lambda k: sum(p["status"] == k for p in s.points)
         return {"id": s.id, "label": spec_label(s), "total": len(s.points), "done": c("done"), "failed": c("failed") + c("invalid"),
-                "cancelled": s.cancelled, "started": s.started, "finished": s.finished}
+                "cancelled": s.cancelled, "started": s.started, "finished": s.finished, "elapsed": round(active_s(vars(s)), 1)}
+    v["stopped"] = []; waiting = {x["spec"].get("resume") for x in list(QUEUE.items)}
+    for s in sorted(list(SWEEPS.values()), key=lambda s: s.started or 0, reverse=True)[:100]:       # 최근 중단된 작업 5개까지
+        r = resumable(s) if s.id not in waiting else None
+        if r and r["left"]:
+            v["stopped"].append({**st(s), **r})
+            if len(v["stopped"]) == 5:
+                break
     v["running"] = [st(s) for s in running_sweeps()]
     v["history"] = [{**h, "sweep": st(SWEEPS[h["id"]]) if h.get("id") in SWEEPS else None} for h in v["history"]]
     v["updating"] = bool(UPD.st["applying"])
@@ -934,9 +956,168 @@ def request_restart():
     return True
 
 
+# ---- 0.8.4: 중단한 스윕 이어서 하기 --------------------------------------------------
+RESUME_LOCK = threading.Lock()
+
+
+def active_s(st):
+    """실제로 돈 시간(초). 이어서 한 스윕은 멈춰 있던 동안을 뺌."""
+    n, t = 0.0, st["started"]
+    for r in st.get("resumed") or []:
+        n += max(0.0, r["stopped"] - t); t = r["at"]
+    return n + (st["finished"] or time.time()) - t
+
+
+def resumable(s):
+    """이어서 할 수 있으면 {"left": 중단된 점 수, "failed": 실패한 점 수}, 아니면 None."""
+    if not s.finished or not (s.dir / "sweep.json").is_file():
+        return None
+    c = {k: sum(p["status"] == v for p in s.points) for k, v in (("left", "cancelled"), ("failed", "failed"))}
+    return c if any(c.values()) else None
+
+
+def _leftover(sid, kill=False):
+    """앱이 갑자기 꺼졌을 때 남은 이 스윕의 계산 프로세스(이 앱이 띄운 것) PID 목록. kill이면 그 PID만 종료."""
+    mark = os.sep + "runs" + os.sep + sid + os.sep; pids = []
+    try:
+        if WINDOWS:
+            q = f"Get-CimInstance Win32_Process | Where-Object {{ $_.Name -like 'python*' -and $_.CommandLine -like '*{mark}*' }} | ForEach-Object {{ $_.ProcessId }}"
+            out = subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True, text=True, timeout=60).stdout
+            pids = [int(x) for x in out.split() if x.isdigit()]
+        else:
+            out = subprocess.run(["ps", "-axww", "-o", "pid=,pgid=,command="], capture_output=True, text=True, errors="replace", timeout=30).stdout
+            for line in out.splitlines():
+                f = line.split(None, 2)              # _exec는 새 세션으로 띄우므로 PID = 그룹 번호
+                if len(f) == 3 and f[0] == f[1] and mark in f[2] and re.search(r"serveloop|plane_count\.py|paper_place\.py|hbfsim", f[2]):
+                    pids.append(int(f[0]))
+        for p in pids if kill else []:
+            if WINDOWS:
+                subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True, timeout=30)
+            else:
+                os.killpg(p, signal.SIGTERM)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return pids
+
+
+class Resume(Sweep):
+    """중단된 스윕을 같은 기록에 이어서 돌림. 끝난 점은 그대로 두고, 중단된 점(선택: 실패한 점도)만 처음부터 다시.
+
+    같은 설정으로 임시 폴더에 새로 만들어 보고(Sweep dry) 원래 스윕의 입력 파일과 같을 때만 이어 감:
+    앱·시뮬레이터가 바뀌어 앞뒤 점의 조건이 달라지는 일을 막음. 돌다 만 점 폴더는 pNNN_stopped1로 이름을 바꿔 남김."""
+    def __init__(self, sid, failed=False, workers=None, check=False):
+        old = SWEEPS.get(str(sid))
+        if not old:
+            raise ValueError("이 앱에서 돌린 스윕만 이어서 할 수 있습니다 (가져온 기록은 안 됨)")
+        if not old.finished:
+            raise ValueError("아직 도는 중인 스윕입니다. 중단을 눌렀다면 잠시 뒤 다시 누르세요")
+        redo = ("cancelled", "failed") if failed else ("cancelled",)
+        left = [p["i"] for p in old.points if p["status"] in redo]
+        if not left or not resumable(old):
+            raise ValueError("이어서 돌릴 점이 없습니다")
+        sf = old.dir / "state.json"
+        raw, stopped = json.loads(sf.read_text()), sf.stat().st_mtime
+        if isinstance(old, Past) and old.mtime != stopped:
+            raise ValueError("다른 창에서 켠 앱이 이 스윕을 돌리고 있는 것 같습니다. 그 앱을 끄고, 이 앱도 다시 켠 뒤 누르세요")
+        self._same_engine(old.id)
+        if not workers:
+            workers = json.loads((old.dir / "sweep.json").read_text()).get("workers")
+        new = None
+        try:
+            new = Sweep(json.loads(json.dumps(old.spec)), clamp_workers({"workers": workers}), dry=True)
+            why = self._differs(old, new)
+        except (KeyError, TypeError, ValueError) as e:
+            why = f"설정을 다시 읽지 못함: {e}"
+        finally:
+            if new:
+                shutil.rmtree(new.dir.parent, ignore_errors=True)
+        if why:
+            raise ValueError(f"이어서 할 수 없습니다 ({why}). 앱이나 설정 파일이 바뀌어 앞의 점과 조건이 달라지므로 새로 실행하세요")
+
+        def moved(x):                                # 임시 폴더를 가리키는 경로 → 원래 스윕 폴더
+            if isinstance(x, Path) and (x == new.dir or new.dir in x.parents):
+                return old.dir / x.relative_to(new.dir)
+            return {k: moved(v) for k, v in x.items()} if isinstance(x, dict) else x
+        for k, v in vars(new).items():
+            if k != "points":
+                setattr(self, k, moved(v))
+        self.id, self.dir, self.dry, self.started = old.id, old.dir, False, old.started
+        self.points = []
+        for n, o in zip(new.points, old.points):
+            if o["i"] not in left:
+                n.update({k: v for k, v in o.items() if k != "ov"})
+            self.points.append(n)
+        self.todo = len(left)
+        if check:
+            return
+        if _leftover(old.id, kill=True):
+            for _ in range(40):
+                time.sleep(.25)
+                if not _leftover(old.id):
+                    break
+            else:
+                raise ValueError("앱이 꺼질 때 남은 계산 프로세스가 아직 끝나지 않았습니다. 잠시 뒤 다시 누르세요")
+        for i in left:
+            d = self.dir / f"p{i:03d}"
+            if d.exists():
+                k = 1
+                while (to := self.dir / f"p{i:03d}_stopped{k}").exists():
+                    k += 1
+                try:
+                    d.rename(to)
+                except OSError as e:
+                    raise ValueError(f"돌다 만 점 폴더를 옮기지 못했습니다 (다른 프로그램이 열고 있는지 확인): {e}") from None
+        self.resumed = list(raw.get("resumed") or []) + [{"at": time.time(), "stopped": raw.get("finished") or stopped,
+                                                          "points": len(left), "failed": bool(failed), "app": APP_VERSION}]
+        SWEEPS[self.id] = self
+        threading.Thread(target=self._run, daemon=True).start()
+
+    @staticmethod
+    def _same_engine(sid):
+        rec = next((json.loads(f.read_text()) for f in STORE.glob(f"*/{sid}.json")), {})
+        was, now = rec.get("engines") or {}, engine_versions()
+        bad = [k for k, v in was.items() if k != "app" and v and now.get(k) and v != now[k]]
+        if bad:
+            raise ValueError("이어서 할 수 없습니다: 시뮬레이터 버전이 바뀌었습니다 (" + ", ".join(f"{k} {was[k]} → {now[k]}" for k in bad)
+                             + "). 앞뒤 점이 다른 버전으로 섞이므로 새로 실행하세요")
+
+    @staticmethod
+    def _differs(old, new):
+        """원래 스윕과 다르면 이유, 같으면 None."""
+        js = lambda x: json.loads(json.dumps(x))
+        spec = js(new.spec)
+        bad = [k for k, v in old.spec.items() if spec.get(k) != v]
+        if bad:
+            return "설정 " + ", ".join(bad)
+        if [(p["i"], p["coord"], p["params"]) for p in js(new.points)] != [(p["i"], p["coord"], p["params"]) for p in js(old.points)]:
+            return "스윕 점"
+        for f in new.dir.rglob("*"):
+            if f.is_file() and f.name != "sweep.json":
+                g = old.dir / f.relative_to(new.dir)
+                if not g.is_file() or f.read_bytes() != g.read_bytes():
+                    return f"입력 파일 {f.relative_to(new.dir)}"
+        if not old.spec.get("thermal_loop"):          # 열 루프는 반복마다 설정 파일을 바꿔 씀
+            body = lambda p: p.read_text().split("\n", 1)[1]        # 첫 줄은 앱 폴더 경로
+            for p in new.points:
+                g = old.dir / f"p{p['i']:03d}" / "system.cfg"
+                if g.is_file() and p.get("ov") is not None:
+                    write_cfg(new.dir / "check.cfg", p["ov"], new.base_text)
+                    if body(new.dir / "check.cfg") != body(g):
+                        return f"점 {p['i']}의 시스템 설정"
+        return None
+
+
+def resume(sid, failed=False, workers=None, check=False):
+    with RESUME_LOCK, CHECK_LOCK:
+        return Resume(sid, failed, workers, check)
+
+
 class Past(Sweep):
     """재시작 전 스윕: runs/<id>/state.json 에서 읽기만 함."""
+    mtime = None
+
     def __init__(self, st):
+        self.resumed = st.get("resumed")
         self.id, self.axes, self.spec, self.points = st["id"], st["axes"], st["spec"], st["points"]
         self.started, self.finished, self.cancelled = st["started"], st["finished"] or st["started"], st["cancelled"]
         self.dir, self.lock, self.procs, self.basic = RUNS / st["id"], threading.Lock(), {}, not st["axes"]
@@ -952,7 +1133,10 @@ def load_past():
     for f in sorted(RUNS.glob("*/state.json")):
         try:
             st = json.loads(f.read_text())
-            SWEEPS.setdefault(st["id"], Past(st))
+            s = Past(st); s.mtime = f.stat().st_mtime
+            if not st["finished"]:
+                s.finished = max(s.mtime, s.started)     # 앱이 꺼져 끊긴 스윕: 마지막 저장 시각을 끝으로 봄
+            SWEEPS.setdefault(st["id"], s)
         except Exception:
             pass
 
@@ -1045,7 +1229,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(UPD.view())
         if u.path == "/api/sweep":
             s = SWEEPS.get(q.get("id", [""])[0])
-            return self._json(s.state()) if s else self._json({"error": "없음"}, 404)
+            return self._json({**s.state(), "elapsed": round(active_s(vars(s)), 1), "resume": resumable(s)}) if s else self._json({"error": "없음"}, 404)
         if u.path == "/api/plot.svg":
             st, s = state_of(q); mk = q.get("metric", ["tpot_ms"])[0]
             ml = dict(METRICS).get(mk)
@@ -1098,6 +1282,11 @@ class H(BaseHTTPRequestHandler):
             return self._json({"device": DEVICE, "machine": machine_info(), "records": store_list()})
         if u.path == "/api/store/record":
             r = store_read(q.get("device", [""])[0], q.get("id", [""])[0])
+            s = SWEEPS.get(r["id"]) if r and r["device"] == DEVICE else None
+            if s and s.finished:                       # 이 기기에서 멈춘 스윕: 이어서 하기 정보
+                r["resume"] = resumable(s)
+                if not r["final"]:
+                    r["stopped"], r["points"] = True, s.state()["points"]
             return self._json(r) if r else self._json({"error": "없음"}, 404)
         if u.path == "/api/store/export":
             dev = q.get("device", [None])[0]
@@ -1150,7 +1339,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
-        if self.path.startswith(("/api/queue/", "/api/update/")):
+        if self.path.startswith(("/api/queue/", "/api/update/", "/api/resume")):
             if self.headers.get("X-HBFSweep") != "1":      # 다른 웹사이트가 몰래 부르지 못하게 (이 화면만 보내는 머리글)
                 return self._json({"error": "허용되지 않은 요청"}, 403)
             try:
@@ -1158,6 +1347,15 @@ class H(BaseHTTPRequestHandler):
                     return self._json(QUEUE.add(body))
                 if self.path == "/api/queue/op":
                     QUEUE.op(body.get("op"), body.get("qid")); return self._json(queue_view())
+                if self.path == "/api/resume":
+                    if UPD.st["applying"]:
+                        return self._json({"error": "업데이트를 적용하는 중: 다시 시작된 뒤 누르세요"}, 409)
+                    if any(x["spec"].get("resume") == body.get("id") for x in list(QUEUE.items)):
+                        raise ValueError("이미 대기열에 있는 작업입니다")
+                    if body.get("queue"):
+                        return self._json(QUEUE.add({"resume": body.get("id"), "failed": bool(body.get("failed"))}))
+                    s = resume(body.get("id"), bool(body.get("failed")), body.get("workers"))
+                    return self._json({"id": s.id, "points": s.todo})
                 if self.path == "/api/update/check":
                     threading.Thread(target=UPD.check, args=(bool(body.get("interactive")),), daemon=True).start()
                     return self._json({"ok": True})

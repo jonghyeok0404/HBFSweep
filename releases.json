@@ -2,9 +2,16 @@
  "schema": "hbfsweep.releases/1",
  "apps": {
   "HBFSweep": {
-   "version": "0.8.3",
+   "version": "0.8.4",
    "date": "2026-12-22",
    "history": [
+    {
+     "version": "0.8.4",
+     "date": "2026-12-22",
+     "notes": [
+      "중단했거나 앱이 꺼져 멈춘 스윕을 남은 점부터 이어서 돌리기 (실패한 점만 다시 돌리기 포함)"
+     ]
+    },
     {
      "version": "0.8.3",
      "date": "2026-12-22",

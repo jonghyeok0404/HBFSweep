@@ -146,7 +146,7 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <div style="display:flex;gap:6px;margin-top:8px"><button id="xgo">폴더에 저장</button><button class="sec" id="xdl">브라우저로 받기</button></div>
 <div class="msg" id="xmsg" style="white-space:pre-wrap;word-break:break-all"></div>
 <div class="note">결과를 여러 개 고르면 폴더에 저장할 때는 결과마다 하위 폴더를 하나씩 만들고, 브라우저로 받을 때는 zip 하나로 받습니다. PDF는 래스터(그림 한 장)입니다. 같은 이름이 있으면 덮어쓰지 않고 _2를 붙이며, 폴더마다 manifest.json에 스윕 id·결과값·시각을 남깁니다. CSV = 점별 인자·결과값 전체, JSON = 스윕 상태 원본. 원격 접속(맥북)이어도 저장은 앱이 도는 컴퓨터에 됩니다. 브라우저로 받기는 브라우저의 다운로드 폴더로 받습니다. Origin = 탭 구분 TXT (1행 이름, 2행 단위, 3행 설명; Origin에서 Import ASCII). RAW = 점별 원본(설정·명령·엔진 결과 JSON·횟수 CSV), 이 기기에서 돈 스윕만.</div></div></details><select id="past" style="width:200px"></select><button id="csv" class="sec" disabled>CSV</button></div></div>
-<div class="bar"><i id="prog" style="width:0"></i></div><div class="stat" id="pstat">스윕을 시작하면 여기 결과가 채워집니다.</div>
+<div class="bar"><i id="prog" style="width:0"></i></div><div class="stat" id="pstat">스윕을 시작하면 여기 결과가 채워집니다.</div><div id="rbar" role="status"></div>
 <div id="charts"></div><div id="cards"></div>
 <div class="tbl" id="tbl"></div><div class="tbl" id="stTbl" style="display:none"></div>
 <div id="detail"></div>
@@ -279,16 +279,30 @@ function qRender(q){
  $('qclear').onclick=()=>{if(confirm(`대기 중인 작업 ${q.items.length}개를 모두 지울까요? 도는 작업은 그대로 둡니다.`))qOp('clear');};
  let h='';
  if(q.paused&&q.items.length)h+=`<div class="mwarn info" style="margin:8px 0">${{restart:'앱이 다시 시작되어 대기열을 멈춰 두었습니다.',update:'업데이트 때문에 대기열을 멈춰 두었습니다.'}[q.reason]||'일시정지됨: 도는 작업이 끝나도 다음 작업을 시작하지 않습니다.'} "계속"을 누르면 이어집니다.</div>`;
- q.running.forEach(s=>{h+=`<div class="qi"><div>${esc(s.label)}<small class="st-running">실행 중 ${s.done+s.failed}/${s.total}${s.failed?` · 실패 ${s.failed}`:''} · ${hms(Date.now()/1000-s.started)}</small></div><button class="sec qs" data-v="${s.id}">보기</button><button class="sec qs" data-c="${s.id}">중단</button></div>`;});
+ q.running.forEach(s=>{h+=`<div class="qi"><div>${esc(s.label)}<small class="st-running">실행 중 ${s.done+s.failed}/${s.total}${s.failed?` · 실패 ${s.failed}`:''} · ${hms(s.elapsed)}</small></div><button class="sec qs" data-v="${s.id}">보기</button><button class="sec qs" data-c="${s.id}">중단</button></div>`;});
  if(q.starting)h+=`<div class="qi"><div>${esc(q.starting)}<small>시작하는 중</small></div></div>`;
  q.items.forEach((x,i)=>{h+=`<div class="qi"><div>${i+1}. ${esc(x.label)}<small>점 ${x.points}개 · 병렬 ${x.workers}</small></div><button class="sec qs" data-o="up" data-q="${x.qid}" aria-label="위로" ${i?'':'disabled'}>↑</button><button class="sec qs" data-o="down" data-q="${x.qid}" aria-label="아래로" ${i<q.items.length-1?'':'disabled'}>↓</button><button class="sec qs" data-o="remove" data-q="${x.qid}" aria-label="대기열에서 빼기">×</button></div>`;});
  if(!q.running.length&&!q.items.length&&!q.starting)h+='<div class="stat" style="margin-top:6px">비어 있음. 설정을 고르고 "대기열에 추가"를 누르면 앞의 작업이 끝날 때마다 하나씩 이어서 돕니다.</div>';
+ if((q.stopped||[]).length)h+=`<details style="margin-top:8px" ${$('qstop')&&$('qstop').open?'open':''} id="qstop"><summary class="stat" style="cursor:pointer">이어서 할 수 있는 작업 ${q.stopped.length}개</summary>`+q.stopped.map(s=>`<div class="qi"><div>${esc(s.label)}<small>중단됨 · 완료 ${s.done}/${s.total} · 남은 점 ${s.left}${s.failed?` · 실패 ${s.failed}`:''} · ${new Date(s.started*1000).toLocaleString()}</small></div><button class="sec qs" data-v="${s.id}">보기</button><button class="sec qs" data-r="${s.id}">이어서</button></div>`).join('')+'</details>';
  const past=q.history.filter(x=>!x.sweep||x.sweep.finished);
- if(past.length)h+=`<details style="margin-top:8px" ${$('qhist')&&$('qhist').open?'open':''} id="qhist"><summary class="stat" style="cursor:pointer">대기열에서 끝난 작업 ${past.length}개</summary>`+past.map(x=>{const s=x.sweep;return `<div class="qi"><div>${esc(x.label)}<small class="${x.error||s&&s.failed?'st-failed':'st-done'}">${x.error?'시작 실패: '+esc(x.error):!s?'기록은 결과 저장소에':s.cancelled?'중단됨':`완료 ${s.done}/${s.total}${s.failed?` · 실패 ${s.failed}`:''} · ${hms(s.finished-s.started)}`}</small></div>${s?`<button class="sec qs" data-v="${s.id}">보기</button>`:''}</div>`;}).join('')+'<div style="margin-top:6px"><button class="sec qs" data-o="clear_history">이 목록 지우기</button></div></details>';
+ if(past.length)h+=`<details style="margin-top:8px" ${$('qhist')&&$('qhist').open?'open':''} id="qhist"><summary class="stat" style="cursor:pointer">대기열에서 끝난 작업 ${past.length}개</summary>`+past.map(x=>{const s=x.sweep;return `<div class="qi"><div>${esc(x.label)}<small class="${x.error||s&&s.failed?'st-failed':'st-done'}">${x.error?'시작 실패: '+esc(x.error):!s?'기록은 결과 저장소에':s.cancelled?'중단됨':`완료 ${s.done}/${s.total}${s.failed?` · 실패 ${s.failed}`:''} · ${hms(s.elapsed)}`}</small></div>${s?`<button class="sec qs" data-v="${s.id}">보기</button>`:''}</div>`;}).join('')+'<div style="margin-top:6px"><button class="sec qs" data-o="clear_history">이 목록 지우기</button></div></details>';
  $('qbody').innerHTML=h;
  $('qbody').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{$('past').value=b.dataset.v;load(b.dataset.v);});
+ $('qbody').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>rGo(b.dataset.r,false,false,'qmsg',b.parentElement));
  $('qbody').querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{b.disabled=true;await fetch('/api/cancel',{method:'POST',body:JSON.stringify({id:b.dataset.c})});qLoad();});
  $('qbody').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>qOp(b.dataset.o,b.dataset.q));}
+// ---- 0.8.4: 중단한 스윕 이어서 하기 ----
+function rShow(r){const b=$('rbar'),v=r.resume;if(!v||!(v.left||v.failed)){b.innerHTML='';return;}
+ b.innerHTML=`<div class="mwarn info">${v.left?`중단된 스윕입니다. 끝난 점은 그대로 두고 남은 ${v.left}점만 이어서 돌립니다. 멈출 때 돌던 점은 처음부터 다시 돕니다.`:`실패한 점이 ${v.failed}개 있습니다. 같은 설정으로 그 점만 다시 돌릴 수 있습니다.`}`
+  +(v.left&&v.failed?`<label class="mode" style="margin:6px 0 0"><input type="checkbox" id="rfail" style="width:auto">실패한 ${v.failed}점도 다시</label>`:'')
+  +`<div style="display:flex;gap:6px;margin-top:8px"><button class="qs" id="rgo"></button><button class="sec qs" id="rq" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button></div><div class="msg" id="rmsg"></div></div>`;
+ const f=()=>!v.left||!!($('rfail')&&$('rfail').checked),t=()=>{$('rgo').textContent=v.left?`이어서 하기 (${v.left+(f()?v.failed:0)}점)`:`실패한 점 다시 (${v.failed}점)`;};t();if($('rfail'))$('rfail').onchange=t;
+ $('rgo').onclick=()=>rGo(r.id,f(),false,'rmsg',b);$('rq').onclick=()=>rGo(r.id,f(),true,'rmsg',b);}
+async function rGo(id,failed,queue,msg,box){const bs=[...box.querySelectorAll('button')];bs.forEach(x=>x.disabled=true);$(msg).style.color='';$(msg).textContent='확인하는 중';
+ let j;try{j=await post('/api/resume',{id,failed,queue});}catch(e){j={error:'앱에 연결하지 못했습니다: '+e.message};}
+ if(j.error){$(msg).textContent=j.error;bs.forEach(x=>x.disabled=false);return;}
+ if(queue){$(msg).style.color='var(--ok)';$(msg).textContent=`대기열에 넣었습니다 (${j.position}번째)`;}else{$('rbar').innerHTML='';if(![...$('past').options].some(o=>o.value===id))$('past').add(new Option(id,id),1);$('past').value=id;load(id);}
+ qLoad();}
 // ---- 0.8.0: 업데이트 ----
 let UPT=0,UPV=null,UPGO=null,UPSIG='';
 function upInit(){$('upb').onclick=()=>{const p=$('upanel');p.hidden=!p.hidden;$('upb').setAttribute('aria-expanded',!p.hidden);if(!p.hidden)upLoad();};
@@ -324,7 +338,7 @@ let STORE=[];const XSEL=new Map();
 async function loadStore(){const j=await (await fetch('/api/store')).json();STORE=j.records;
  const m=j.machine;$('stInfo').textContent=`이 기기: ${m.device} (${m.cpu}, CPU ${m.cpus}개, 메모리 ${m.memory_gb} GB, ${m.os}) · 기록 ${STORE.length}개`;
  const devs=[...new Set(STORE.map(r=>r.device))];const cur=$('stDev').value;$('stDev').innerHTML='<option value="">전체</option>'+devs.map(d=>`<option>${d}</option>`).join('');$('stDev').value=devs.includes(cur)?cur:'';const ids=new Set(STORE.map(xKey));[...XSEL.keys()].forEach(k=>{if(!ids.has(k))XSEL.delete(k);});renderStore();xShow();
- clearTimeout(stTimer);if($('storePane').style.display!=='none')stTimer=setTimeout(loadStore,STORE.some(r=>!r.final)?3000:10000);}
+ clearTimeout(stTimer);if($('storePane').style.display!=='none')stTimer=setTimeout(loadStore,STORE.some(r=>!r.final&&!r.stopped)?3000:10000);}
 // 0.7.11: 페이지별 횟수. 고를 때만 page_counts 키를 보냄
 function pageOpt(i){const t=$(i+'trim');return {...($(i).checked&&$(i+'page').checked?{page_counts:true}:{}),...($(i).checked&&t.checked!==t.defaultChecked?{trim_logs:t.checked}:{})};}
 ['bcount','dcount'].forEach(i=>{const c=$(i),p=$(i+'page'),t=$(i+'trim');t.disabled=!c.checked;[c,p].forEach(x=>x.addEventListener('change',()=>setTimeout(()=>{t.disabled=!c.checked;})));p.addEventListener('change',()=>{if(p.checked)c.checked=true;});c.addEventListener('change',()=>{if(!c.checked)p.checked=false;});});
@@ -332,7 +346,7 @@ let stTimer=0,recTimer=0;
 function hms(s){if(s==null)return'–';s=Math.round(s);return s>=3600?`${(s/3600)|0}h ${((s%3600)/60)|0}m`:s>=60?`${(s/60)|0}m ${s%60}s`:`${s}s`;}
 function renderStore(){const dv=$('stDev').value;const rs=STORE.filter(r=>!dv||r.device===dv);
  let h='<table><tr><th class="ck"><input type="checkbox" id="stAll" title="보이는 기록 모두 선택"></th><th>기기</th><th>시작</th><th>모델</th><th>구분</th><th>구성/배치</th><th>요청 방식</th><th>워크로드</th><th>스윕 축</th><th>점</th><th>병렬</th><th>총 시간</th><th>점당 평균</th><th>CPU 시간</th><th>실험 키</th></tr>';
- rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td class="ck"><input type="checkbox" class="stck" aria-label="${r.id} 선택" ${XSEL.has(xKey(r))?'checked':''}></td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${(r.request_mode||'').replace('paper','snapshot')}</td><td>${r.workload||''}</td><td>${r.axes.map(a=>a[0]+'×'+a[1]).join(', ')||'–'}</td><td>${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${r.final?'':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
+ rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td class="ck"><input type="checkbox" class="stck" aria-label="${r.id} 선택" ${XSEL.has(xKey(r))?'checked':''}></td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${(r.request_mode||'').replace('paper','snapshot')}</td><td>${r.workload||''}</td><td>${r.axes.map(a=>a[0]+'×'+a[1]).join(', ')||'–'}</td><td>${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${c.cancelled?' (중단 '+c.cancelled+')':''}${r.final?'':r.stopped?' 중단됨':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
  $('stTbl').innerHTML=h+'</table>';$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=e=>{if(!e.target.closest('.ck'))loadRecord(tr.dataset.d,tr.dataset.i);});
  $('stTbl').querySelectorAll('.stck').forEach(c=>{const d=c.closest('tr').dataset;c.onchange=()=>xPick([{device:d.d,id:d.i}],c.checked);});
  const a=$('stAll');a.checked=rs.length>0&&rs.every(r=>XSEL.has(xKey(r)));a.onchange=()=>xPick(rs,a.checked);}
@@ -344,22 +358,22 @@ function xShown(){const w=$('xfind').value.toLowerCase().split(/\s+/).filter(Boo
 function xShow(){const n=XSEL.size,el=$('xlist'),top=el.scrollTop,rs=xShown();
  $('xcnt').textContent=n?`${n}개 선택`:'고르지 않으면 지금 열린 결과';$('stSel').disabled=!n;$('stSel').textContent=n?`선택한 ${n}개 내보내기`:'선택한 결과 내보내기';
  el.innerHTML=rs.map((r,i)=>{const c=r.counts||{},tot=Object.values(c).reduce((a,b)=>a+b,0);
-  return `<label><input type="checkbox" data-k="${i}" ${XSEL.has(xKey(r))?'checked':''}><span>${esc(r.name)}<small>${new Date(r.started*1000).toLocaleString()} · ${esc(r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label+' '+a[1]+'점').join(' × ')||'단일 실행')} · ${c.done||0}/${tot}${r.final?'':' 진행 중'}</small></span></label>`;}).join('')||'<div class="stat" style="padding:6px 8px">맞는 결과가 없습니다.</div>';
+  return `<label><input type="checkbox" data-k="${i}" ${XSEL.has(xKey(r))?'checked':''}><span>${esc(r.name)}<small>${new Date(r.started*1000).toLocaleString()} · ${esc(r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label+' '+a[1]+'점').join(' × ')||'단일 실행')} · ${c.done||0}/${tot}${r.final?'':r.stopped?' 중단됨':' 진행 중'}</small></span></label>`;}).join('')||'<div class="stat" style="padding:6px 8px">맞는 결과가 없습니다.</div>';
  el.scrollTop=top;el.querySelectorAll('input').forEach(c=>c.onchange=()=>xPick([rs[+c.dataset.k]],c.checked));xSubAuto();}
 const recState=(r,dev)=>({id:r.id,axes:r.axes,spec:r.spec,points:r.points,started:r.started,finished:r.finished||r.started,dir:`저장소 ${dev}`,device:dev});
 async function loadRecord(dev,id,re){clearTimeout(recTimer);if(!re){clearInterval(timer);XSUB_EDIT=false;}const r=await (await fetch(`/api/store/record?device=${encodeURIComponent(dev)}&id=${encodeURIComponent(id)}`)).json();if(r.error)return;
  CUR=recState(r,dev);if(!re)SEL=null;
- if(!r.final)recTimer=setTimeout(()=>{if(CUR&&CUR.id===id&&CUR.device===dev&&String(CUR.dir).startsWith('저장소'))loadRecord(dev,id,1);},3000);
+ if(!r.final&&!r.stopped)recTimer=setTimeout(()=>{if(CUR&&CUR.id===id&&CUR.device===dev&&String(CUR.dir).startsWith('저장소'))loadRecord(dev,id,1);},3000);
  $('pstat').textContent=`${dev} · ${r.id} · ${r.machine.cpu} · 병렬 ${r.workers} · 총 ${hms(r.wall_s)} · 엔진 ServeLoop ${r.engines.serveloop} / HBFSim ${r.engines.hbfsim} / 앱 ${r.engines.app}`;
- $('title').textContent=`저장소 기록: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re)xSubAuto();draw();table();}
+ $('title').textContent=`저장소 기록: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re)xSubAuto();rShow(r);draw();table();}
 async function stop(){if(CUR)await fetch('/api/cancel',{method:'POST',body:JSON.stringify({id:CUR.id})});}
 function load(id){clearInterval(timer);clearTimeout(recTimer);SEL=null;XSUB_EDIT=false;poll(id).then(xSubAuto);timer=setInterval(()=>poll(id),2000);}
 async function poll(id){
  const s=await (await fetch('/api/sweep?id='+id)).json();if(s.error)return;CUR=s;
  const n=s.points.length,c=k=>s.points.filter(p=>p.status===k).length,done=c('done'),fail=c('failed')+c('invalid'),run=c('running');
  $('prog').style.width=(100*(done+fail+c('cancelled'))/n)+'%';
- const el=((s.finished||Date.now()/1000)-s.started)|0;
- $('pstat').textContent=`${s.id} · 완료 ${done}/${n} · 실행 중 ${run} · 실패 ${fail} · 경과 ${el}s`+(s.finished?' · 종료':'');
+ const el=s.elapsed|0;
+ $('pstat').textContent=`${s.id} · 완료 ${done}/${n} · 실행 중 ${run} · 실패 ${fail} · 경과 ${el}s`+(s.resumed?` · 이어서 ${s.resumed.length}회`:'')+(s.finished?' · 종료':'');rShow(s);
  $('title').textContent=`결과: ${s.spec.model.replace('.json','')} · ${s.spec.basic_label||s.spec.policy||s.spec.placement}${s.spec.request_mode!=='simple'?' · '+(META.workloads[s.spec.workload]||{}).label+' · '+(META.request_modes[s.spec.request_mode]||s.spec.request_mode||'').split(' ')[0]:''}`;
  $('go').disabled=!s.finished&&!!run;$('stop').disabled=!!s.finished;$('csv').disabled=false;if(s.finished)ovLoad();
  if(s.finished)clearInterval(timer);draw();table();

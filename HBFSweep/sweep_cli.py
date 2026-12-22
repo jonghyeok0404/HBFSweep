@@ -22,10 +22,23 @@ METRIC_ALIAS = {"ttft": "ttft_ms", "tpot": "tpot_decode_ms", "tpot_req": "tpot_m
 
 
 def call(url, body=None):
-    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method="POST" if body is not None else "GET")
+    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method="POST" if body is not None else "GET", headers={"X-HBFSweep": "1"})
     with urllib.request.urlopen(req, timeout=30) as r:
         data = r.read()
     return data
+
+
+def wait(server, sid):
+    last = None
+    while True:
+        s = json.loads(call(f"{server}/api/sweep?id={sid}"))
+        c = {k: sum(p["status"] == k for p in s["points"]) for k in ("done", "failed", "invalid", "running", "queued")}
+        line = f"  완료 {c['done']}/{len(s['points'])} 실행 {c['running']} 실패 {c['failed'] + c['invalid']}"
+        if line != last:
+            print(line, flush=True); last = line
+        if s["finished"]:
+            break
+        time.sleep(3)
 
 
 def main():
@@ -51,6 +64,8 @@ def main():
     ap.add_argument("--efficiency", type=float, default=0.6)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--plot-only", metavar="SWEEP_ID", help="이미 끝난 스윕의 그래프만 다시 그림")
+    ap.add_argument("--resume", metavar="SWEEP_ID", help="중단된 스윕을 이어서 돌림 (끝난 점은 그대로)")
+    ap.add_argument("--resume-failed", action="store_true", help="--resume 때 실패한 점도 다시")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
     meta = json.loads(call(a.server + "/api/meta"))
@@ -71,6 +86,13 @@ def main():
             sys.exit(f"모르는 결과값: {m}  (--list 참고)")
     if a.plot_only:
         sid = a.plot_only
+    elif a.resume:
+        sid = a.resume
+        try:
+            print("이어서 하기:", json.loads(call(a.server + "/api/resume", {"id": sid, "failed": a.resume_failed}))["points"], "점", flush=True)
+        except urllib.error.HTTPError as e:
+            sys.exit("이어서 하지 못함: " + e.read().decode())
+        wait(a.server, sid)
     else:
         model = next((m for m in meta["models"] if m.startswith(a.model)), None) or sys.exit(f"모델 없음: {a.model}")
         axes = []
@@ -101,16 +123,7 @@ def main():
         except urllib.error.HTTPError as e:
             sys.exit("시작 실패: " + e.read().decode())
         print("스윕 시작:", sid, flush=True)
-        last = None
-        while True:
-            s = json.loads(call(f"{a.server}/api/sweep?id={sid}"))
-            c = {k: sum(p["status"] == k for p in s["points"]) for k in ("done", "failed", "invalid", "running", "queued")}
-            line = f"  완료 {c['done']}/{len(s['points'])} 실행 {c['running']} 실패 {c['failed'] + c['invalid']}"
-            if line != last:
-                print(line, flush=True); last = line
-            if s["finished"]:
-                break
-            time.sleep(3)
+        wait(a.server, sid)
     s = json.loads(call(f"{a.server}/api/sweep?id={sid}"))
     d = Path(s["dir"])
     for m in metrics:
@@ -119,7 +132,7 @@ def main():
         print("그래프:", d / f"plot_{m}.svg")
     (d / "results.csv").write_bytes(call(f"{a.server}/api/csv?id={sid}"))
     print("CSV:", d / "results.csv")
-    print(f"기기 {meta.get('device')} · 총 {round((s['finished'] or time.time()) - s['started'], 1)} s · 저장소 기록 id {sid}")
+    print(f"기기 {meta.get('device')} · 총 {s['elapsed']} s · 저장소 기록 id {sid}")
     names = [ax["param"] for ax in s["axes"]]
     print("\t".join(names + ["상태"] + metrics))
     for p in s["points"]:
