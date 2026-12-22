@@ -55,8 +55,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 <div>
 <h1>HBFSweep</h1>
 <p class="lead">HBM과 HBF를 몇 개씩 쓸지, 읽기와 쓰기 속도가 얼마일지 바꿔 가며 LLM 추론 성능을 비교하는 시뮬레이션 앱입니다.</p>
-<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.2.zip">HBFSweep 0.8.2 받기</a>
-<div class="meta">2026-12-22 · ZIP 112 KB · Windows 10/11, Mac · 계정 필요 없음</div>
+<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.3.zip">HBFSweep 0.8.3 받기</a>
+<div class="meta">2026-12-22 · ZIP 116 KB · Windows 10/11, Mac · 계정 필요 없음</div>
 </div>
 <div class="pkg">
 <svg viewBox="0 0 420 230" role="img" aria-label="GPU 양쪽에 메모리 스택 8개를 놓은 구성도"><rect x="1" y="1" width="418" height="228" rx="8" fill="none" stroke="var(--line)" stroke-width="2"/><rect x="130" y="22" width="160" height="186" rx="4" fill="var(--die)"/><text x="210" y="121" text-anchor="middle" fill="#fff" font-size="19" font-weight="650">GPU</text><g id="stacks"></g></svg>
@@ -97,6 +97,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 
 <section id="changes">
 <h2>바뀐 점</h2>
+<div class="rel"><div><b>0.8.3</b><time datetime="2026-12-22">2026-12-22</time></div><ul><li>끝난 실행의 집계용 시간별 로그를 자동으로 지움(횟수 파일은 남음, 끌 수 있음)</li><li>Windows: 앱 폴더 경로에 한글이 있을 때 실행이 실패하던 문제를 고침</li></ul></div>
 <div class="rel"><div><b>0.8.2</b><time datetime="2026-12-22">2026-12-22</time></div><ul><li>내보내기에서 결과를 여러 개 골라 한 번에 저장하거나 zip 하나로 받기</li><li>HBM 1스택 + HBF 7스택에서 KV가 HBM을 거의 채우면 실패하던 문제 수정 (다른 구성의 결과는 그대로)</li></ul></div>
 <div class="rel"><div><b>0.8.1</b><time datetime="2026-12-22">2026-12-22</time></div><ul><li>대기열: 스윕을 여러 개 넣어 두면 하나씩 이어서 실행</li><li>앱 안에서 새 버전 확인과 업데이트 (결과는 그대로, 엔진과 앱 화면만 바뀜)</li><li>페이지별 Read/Program 횟수와 횟수 파일 받기</li><li>Windows 설치 자동화: winget 없이도 Python, Git, 컴파일러 설치</li></ul></div>
 

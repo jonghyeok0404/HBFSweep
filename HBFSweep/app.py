@@ -23,7 +23,8 @@ REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent 
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.2"
+APP_VERSION = "0.8.3"
+TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
 APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
 GiB = 1 << 30
 
@@ -510,6 +511,15 @@ class Sweep:
         except Exception as e:   # noqa: BLE001
             return {"counts_error": str(e)[:300]}
 
+    def _trim(self, pt, d):
+        """횟수 파일이 만들어진 점만 집계용 중간 로그를 지움. 실패했거나 집계가 안 된 점은 확인용으로 남김."""
+        if not self.spec.get("counts") or not self.spec.get("trim_logs", TRIM_LOGS) or pt["status"] != "done" or "counts_error" in (pt.get("metrics") or {}):
+            return
+        ds = [d, *sorted(d.glob("k[0-9]*"))]        # k0, k1 …: 연구판 열 루프의 반복 폴더
+        if any((x / "plane_counts.csv").is_file() and (x / "block_erase.csv").is_file() for x in ds):
+            for x in ds:
+                counts.trim_logs(x)
+
     def _one(self, pt):
         if self.cancelled:
             pt["status"] = "cancelled"; return
@@ -537,6 +547,7 @@ class Sweep:
                 if geom:
                     pt["metrics"].update(self._counts(lambda: counts.from_engine_summary(d, geom, d / "summary.json")))
                 (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
+                self._trim(pt, d)
                 pt["sec"] = round(time.time() - t0, 1)
                 self._save()
                 return
@@ -606,6 +617,7 @@ class Sweep:
                     return out
                 pt["metrics"].update(self._counts(_c))
             (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
+            self._trim(pt, d)
         except Exception as e:  # noqa
             pt["status"] = "cancelled" if self.cancelled else "failed"
             pt["error"] = str(e)[:900]
@@ -767,7 +779,7 @@ def engine_versions():
 
 
 def experiment_key(spec, axes):
-    keep = {k: v for k, v in spec.items() if k != "workers"}
+    keep = {k: v for k, v in spec.items() if k not in ("workers", "trim_logs")}
     return hashlib.sha256(json.dumps({"spec": keep, "axes": axes}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -1335,6 +1347,10 @@ def main():
             sys.exit(f"{what} 없음: {p}  (HBFSWEEP_SERVELOOP / HBFSWEEP_SIMULATOR / HBFSWEEP_BASE_CFG 로 지정)")
     RUNS.mkdir(exist_ok=True); STORE.mkdir(parents=True, exist_ok=True)
     load_past()
+    if WINDOWS:                                     # 앱 폴더 경로에 한글이 있어도 엔진이 파일을 쓰게 함 (win_utf8.py)
+        import win_utf8
+        for n, r in win_utf8.ensure([SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF]):
+            print(f"한글 경로 처리 {n}: {r}")
     print(f"hbfsweep {APP_VERSION}: http://{ARGS.host}:{ARGS.port}  device={DEVICE}  workers={ARGS.workers}  store={STORE}")
     import socket as _sock
     with _sock.socket() as _s:                      # 0.7.2: 같은 포트에 다른 서버가 있으면(주소만 달라 둘 다 뜨는 경우 포함) 멈춤

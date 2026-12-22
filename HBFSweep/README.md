@@ -56,6 +56,11 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
 
+## 0.8.3: 집계용 로그 자동 정리, Windows 한글 경로 (2026-12-22)
+- Windows에서 앱 폴더 경로에 한글이 있으면 "failed to write HBF wear JSON"으로 실패하거나 횟수 기록을 켰을 때 시작하지 못하던 것을 고침(`win_utf8.py`: 앱이 켜질 때 엔진 실행 파일에 UTF-8 사용 표시를 넣음. 다시 빌드하지 않음, Windows 10 1903 이상).
+- 횟수 기록을 켠 점은 plane·블록·페이지별 횟수 파일을 만든 뒤, 집계에만 쓴 중간 기록을 지움: 배치 시각별 합계(`heat_sum.json`, `heat.jsonl`, `heat.pipe`), 엔진 마모 기록(`wear/`, `summary-hbf-wear/`). 기본으로 켜져 있음("끝나면 횟수 파일만 남기고 집계용 로그 지우기"를 끄면 전처럼 남김).
+- 남는 것: 횟수 CSV, `plane_counts.json`, `metrics.json`, `result.json`·`summary.json`, 설정·명령 파일. 실패했거나 집계가 안 된 점과 이전에 돌린 결과는 건드리지 않음. API·CLI는 `trim_logs` (true/false).
+
 ## 0.8.2: 여러 결과 한 번에 내보내기, HBM 1스택 실패 수정 (2026-12-22)
 - 내보내기 창의 "내보낼 결과"나 저장소 표의 체크 칸에서 결과를 여러 개 고를 수 있음. 폴더에 저장 = 결과마다 하위 폴더, 브라우저로 받기 = zip 하나. 고르지 않으면 전처럼 지금 열린 결과만.
 - HBM 1스택 + HBF 7스택처럼 HBF 컨트롤러 예약분이 HBM 실행 여유(5 %)보다 큰 구성에서, KV가 HBM을 거의 채우면 "exceeds application capacity"로 실패하던 것을 고침. `paper_place.py`가 뺀 예약분을 ServeLoop이 한 번 더 빼던 것. KV 풀 크기·주소와 다른 구성의 배치는 그대로이고 엔진은 고치지 않음.

@@ -75,6 +75,7 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <div class="mwarn" id="bwarn" role="status"></div>
 <label class="mode" style="margin:10px 0 0;font-size:12.5px" title="ServeLoop·엔진 결과는 그대로, plane별 읽기·쓰기·지우기와 블록별 지우기 횟수를 점 폴더에 CSV로 남김"><input type="checkbox" id="bcount" style="width:auto">plane·블록별 읽기/쓰기/지우기 횟수 기록</label>
 <label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="접근된 블록의 페이지마다 매체 읽기·쓰기 횟수를 셈. 지우기는 블록 단위라 블록별로 기록. 이 실행만 집계용 엔진 사본을 쓰고 결과값은 그대로"><input type="checkbox" id="bcountpage" style="width:auto">페이지별 횟수까지 (파일이 커짐)</label>
+<label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="점마다 횟수 파일(plane·블록·페이지)을 만든 뒤, 집계에만 쓴 배치 시각별 기록과 엔진 마모 기록을 지움. 결과값, result.json, summary.json은 그대로. 실패한 점은 지우지 않음"><input type="checkbox" id="bcounttrim" style="width:auto" checked>끝나면 횟수 파일만 남기고 집계용 로그 지우기</label>
 <div style="margin-top:12px;display:flex;gap:8px"><button id="bgo">실행</button><button id="bq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button></div>
 <div class="msg" id="bmsg"></div>
 </section>
@@ -120,6 +121,7 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <div class="mwarn" id="dwarn" role="status"></div>
 <label class="mode" style="margin:10px 0 0;font-size:12.5px" title="ServeLoop·엔진 결과는 그대로, plane별 읽기·쓰기·지우기와 블록별 지우기 횟수를 점 폴더에 CSV로 남김"><input type="checkbox" id="dcount" style="width:auto">plane·블록별 읽기/쓰기/지우기 횟수 기록</label>
 <label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="접근된 블록의 페이지마다 매체 읽기·쓰기 횟수를 셈. 지우기는 블록 단위라 블록별로 기록. 이 실행만 집계용 엔진 사본을 쓰고 결과값은 그대로"><input type="checkbox" id="dcountpage" style="width:auto">페이지별 횟수까지 (파일이 커짐)</label>
+<label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="점마다 횟수 파일(plane·블록·페이지)을 만든 뒤, 집계에만 쓴 배치 시각별 기록과 엔진 마모 기록을 지움. 결과값, result.json, summary.json은 그대로. 실패한 점은 지우지 않음"><input type="checkbox" id="dcounttrim" style="width:auto" checked>끝나면 횟수 파일만 남기고 집계용 로그 지우기</label>
 <div style="margin-top:12px;display:flex;gap:8px"><button id="go">스윕 시작</button><button id="dq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button><button id="stop" class="sec" disabled>중단</button></div>
 <div class="msg" id="msg"></div>
 <div class="note">die 수가 16 이하면 채널 = die 수, 그 이상이면 채널 16 × 채널당 die. 채널 버스 = die 대역폭 × 채널당 die. HBM 대역폭은 핀 속도로 바꿔 넣음 (채널 32 × 64bit). 에너지 값은 열 모델에도 쓰여서, 온도가 스로틀 기준을 넘으면 지연에도 반영됨. 전력 = 시뮬레이터가 센 동적 에너지 ÷ 실행 구간 + 정적 전력(cfg의 스택당 HBF 2 W·HBM 3 W × 스택 수). OCP HBF grade 2의 HBIO 96 GB/s/채널 상한은 그대로라 die 대역폭을 올려도 그 이상은 반영 안 될 수 있음.</div>
@@ -324,8 +326,8 @@ async function loadStore(){const j=await (await fetch('/api/store')).json();STOR
  const devs=[...new Set(STORE.map(r=>r.device))];const cur=$('stDev').value;$('stDev').innerHTML='<option value="">전체</option>'+devs.map(d=>`<option>${d}</option>`).join('');$('stDev').value=devs.includes(cur)?cur:'';const ids=new Set(STORE.map(xKey));[...XSEL.keys()].forEach(k=>{if(!ids.has(k))XSEL.delete(k);});renderStore();xShow();
  clearTimeout(stTimer);if($('storePane').style.display!=='none')stTimer=setTimeout(loadStore,STORE.some(r=>!r.final)?3000:10000);}
 // 0.7.11: 페이지별 횟수. 고를 때만 page_counts 키를 보냄
-function pageOpt(i){return $(i).checked&&$(i+'page').checked?{page_counts:true}:{};}
-['bcount','dcount'].forEach(i=>{const c=$(i),p=$(i+'page');p.addEventListener('change',()=>{if(p.checked)c.checked=true;});c.addEventListener('change',()=>{if(!c.checked)p.checked=false;});});
+function pageOpt(i){const t=$(i+'trim');return {...($(i).checked&&$(i+'page').checked?{page_counts:true}:{}),...($(i).checked&&t.checked!==t.defaultChecked?{trim_logs:t.checked}:{})};}
+['bcount','dcount'].forEach(i=>{const c=$(i),p=$(i+'page'),t=$(i+'trim');t.disabled=!c.checked;[c,p].forEach(x=>x.addEventListener('change',()=>setTimeout(()=>{t.disabled=!c.checked;})));p.addEventListener('change',()=>{if(p.checked)c.checked=true;});c.addEventListener('change',()=>{if(!c.checked)p.checked=false;});});
 let stTimer=0,recTimer=0;
 function hms(s){if(s==null)return'–';s=Math.round(s);return s>=3600?`${(s/3600)|0}h ${((s%3600)/60)|0}m`:s>=60?`${(s/60)|0}m ${s%60}s`:`${s}s`;}
 function renderStore(){const dv=$('stDev').value;const rs=STORE.filter(r=>!dv||r.device===dv);

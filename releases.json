@@ -2,9 +2,17 @@
  "schema": "hbfsweep.releases/1",
  "apps": {
   "HBFSweep": {
-   "version": "0.8.2",
+   "version": "0.8.3",
    "date": "2026-12-22",
    "history": [
+    {
+     "version": "0.8.3",
+     "date": "2026-12-22",
+     "notes": [
+      "끝난 실행의 집계용 시간별 로그를 자동으로 지움(횟수 파일은 남음, 끌 수 있음)",
+      "Windows: 앱 폴더 경로에 한글이 있을 때 실행이 실패하던 문제를 고침"
+     ]
+    },
     {
      "version": "0.8.2",
      "date": "2026-12-22",

@@ -11,7 +11,7 @@
   접근된 블록의 페이지마다 매체 읽기·쓰기 횟수 → page_reads.csv, page_programs.csv (블록 1줄 × 페이지 열), block_counts.csv (블록별 R/P/E),
   page_read_hist.csv. 지우기는 블록 단위 동작이라 페이지별 값이 없음.
 """
-import array, csv, json, subprocess
+import array, csv, json, shutil, subprocess
 from pathlib import Path
 
 PAGE_BIN = "page_counts.bin"
@@ -140,6 +140,27 @@ def write_pages(d, g, w):
     s.update({"page_read_pages": rp, "page_read_mean": s["page_read_sum"] / rp if rp else 0, "page_prog_pages": pp})
     src.unlink()
     return s
+
+
+LOGS = ("wear", "summary-hbf-wear", "heat_sum.json", "heat.jsonl", "heat.pipe", PAGE_BIN)
+
+
+def trim_logs(d):
+    """횟수 CSV를 만든 뒤 집계에만 쓴 중간 기록(배치 시각별 합계, 엔진 마모 기록)을 지움 → 지운 바이트 수.
+    횟수 CSV, plane_counts.json, result.json, summary.json, 설정·명령 파일은 그대로."""
+    n = 0
+    for name in LOGS:
+        p = Path(d) / name
+        if p.is_symlink():
+            continue
+        try:
+            if p.is_dir():
+                n += sum(f.stat().st_size for f in p.rglob("*") if f.is_file()); shutil.rmtree(p)
+            elif p.exists():
+                n += p.stat().st_size; p.unlink()
+        except OSError:      # 못 지워도(백신이 잡고 있는 등) 결과에는 영향 없음
+            pass
+    return n
 
 
 def from_stream(d, g, heat_events):
