@@ -1,0 +1,116 @@
+# HBFSweep — FlashLab HBFSim + ServeLoop 실행·스윕 앱
+
+엔진: GitHub 최신 FlashLabAE/HBFSim `2f76b46`(main, 2026-12-02), FlashLabAE/ServeLoop `7d5d7a4`(main, 2026-10-31). 원본 무수정.
+주의: ServeLoop 최신판의 번들 클라이언트는 HBFSim `332036a` 기준이라 최신 HBFSim과 커밋이 다르다(두 저장소 최신을 함께 쓰는 조합).
+
+## 설치 (기기마다 한 번)
+필요: macOS(또는 리눅스), Python 3.10+, cmake 3.20+, git, Xcode 명령줄 도구.
+```
+./install.sh my-mac      # 기기 이름 = 결과 저장소 폴더 이름 (자유, 예: lab-mac · laptop · win-desktop)
+```
+engines/에 두 저장소를 받고 HBFSim을 빌드한다. engines/engines.lock에 커밋·Python·빌드 시간이 남는다.
+
+## 클릭 설치 (0.7.2)
+- macOS: `Install HBFSweep.command` 더블클릭 (처음엔 오른쪽 클릭 → 열기). 컴파일러가 없으면 Apple 설치 창을 띄우고, Python이 없으면 Homebrew로 설치하거나 python.org를 열고, cmake가 없으면 Homebrew 또는 사용자 폴더(pip)로 설치. 기기 이름은 Enter = 컴퓨터 이름. 이후 `HBFSweep.command` 더블클릭.
+- Windows: `Install-HBFSweep.bat` 더블클릭 (SmartScreen: 추가 정보 → 실행). 없는 도구는 물어본 뒤 winget으로 설치(Python 3.13, Git, MSYS2), MSYS2에서 GCC·CMake·Ninja 설치, 엔진 빌드, 바탕화면 바로가기 생성.
+- 두 경우 모두 설치 중 한 번은 인터넷(GitHub)에서 엔진을 받음.
+
+## 설치·실행 (Windows 10/11, 0.6.4)
+필요 (한 번):
+1. Python 3.10+ — python.org 설치판 (Microsoft Store 판 말고). 설치 때 "py launcher" 포함.
+2. Git for Windows.
+3. MSYS2 (https://www.msys2.org, 기본 위치 `C:\msys64`) → "MSYS2 UCRT64" 창에서
+   `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja`
+```
+install.bat win-desktop       :: 엔진 받기 + HBFSim 빌드 (UCRT64 GCC, 정적 링크) → engines\engines.lock
+HBFSweep.bat                  :: 더블클릭: 서버 + 브라우저 (창을 닫으면 서버 종료)
+start.bat 8 8795              :: 병렬 수·포트 지정
+```
+- 엔진 원본은 고치지 않는다: HBFSim의 `unistd.h` 의존은 MinGW가 제공. 실행 파일은 `hbfsim.exe`, `hbfsim-reference.exe`.
+- 앱의 Windows 처리: 하위 프로세스는 새 프로세스 그룹으로 띄우고 중단은 `taskkill /T`(그 스윕이 띄운 것만), CPU 시간·최대 메모리는 Win32 API(자식 프로세스 제외라 macOS 값보다 작게 나옴), 한글 파일은 `PYTHONUTF8=1`.
+- 내보내기: 기본 폴더는 앱 폴더의 `exports`. 다른 폴더는 홈 폴더(`C:\Users\<이름>`)나 앱 폴더 안이어야 하고, 절대 경로(예: `C:\Users\me\Desktop\graphs`)나 `~\…`로 넣는다.
+- 대안 (WSL2): `wsl --install -d Ubuntu` → Ubuntu에서 `sudo apt install python3 cmake g++ git` 후 이 폴더를 리눅스 쪽(예: `~/HBFSweep`)에 풀고 `./install.sh win-wsl`, `./start.sh` → Windows 브라우저에서 http://127.0.0.1:8790
+- 압축을 풀 때 경로에 한글·공백이 없는 곳(예: `C:\HBFSweep`)을 권장.
+
+## 실행
+`HBFSweep.command` 더블클릭, 또는 `./start.sh [병렬수] [포트]` (기본: CPU−1, 포트 8790) → http://127.0.0.1:8790
+
+## 화면
+- 기본 실행: 모델·워크로드·구성(1H7F/2H6F/4H4F/6H2F/8H) + 시뮬레이션 종류(스냅샷/전체 구동)·코스트(빠름/보통/정밀) + 1차원 스윕(읽기 시간 tR, 쓰기 시간 tPROG, 쓰기 에너지 중 하나).
+  쓰기 시간·쓰기 에너지는 HBF 쓰기가 생기는 전체 구동에서만 결과가 달라진다(스냅샷은 HBF 쓰기 0).
+- 개발자 모드: 모든 인자 1·2차원 스윕, HBM 배치·요청 방식·코스트 세부값·GPU 가정 직접 지정.
+- 그래프 결과값: 여러 개를 골라 각각 그래프로. 그래프 합치기: 같은 인자로 돌린 1차원 스윕 최대 7개를 한 그래프에(색 + 점 모양 + 선 끝 이름표), SVG/PNG 저장.
+
+## 결과 저장소
+store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보내기/가져오기로 기기끼리 합쳐 비교한다
+(같은 "실험 키" = 기기·병렬 수를 뺀 설정이 같은 실험).
+
+## 0.6.3: 그래프 배치와 내보내기
+- 결과 머리의 "1열/2열/3열": 고른 결과값 그래프를 격자로 배치 (브라우저에 기억).
+- "내보내기 ▾": 저장 폴더(앱이 도는 컴퓨터, 기본 `~/HBFSweep/exports`, 홈 폴더 안·숨김 폴더 제외), 하위 폴더(기본 `날짜_기기_스윕id`),
+  형식 SVG·PNG·PDF·CSV·JSON, PNG·PDF 배율 1~3×, 대상(화면에 고른 결과값 / 값이 있는 모든 결과값),
+  "그래프마다 따로" / "화면 배치대로 한 장(합본)". "폴더에 저장" = 서버가 그 폴더에 씀, "브라우저로 받기" = 다운로드 폴더.
+  "기본으로" 버튼은 저장 폴더를 `settings.json`에 남겨 다음에도 씀 (환경변수 `HBFSWEEP_EXPORT_DIR`가 기본값을 바꿈).
+- 같은 이름이 있으면 덮어쓰지 않고 `_2`를 붙임. 폴더마다 `manifest.json`(파일·스윕 id·결과값·시각).
+- PDF는 브라우저가 그린 JPEG 한 장을 감싼 래스터 PDF. SVG가 원본 벡터.
+- 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
+- API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
+
+## 0.8.1: 대기열, 앱 안에서 업데이트 (2026-12-22)
+- "대기열에 추가": 설정을 여러 개 넣어 두면 도는 스윕이 끝날 때마다 하나씩 시작. 순서 바꾸기·빼기·일시정지. 목록은 `queue.json`에 남고, 앱을 다시 켜면 멈춘 상태로 시작("계속"을 눌러 이어감). "실행"·"스윕 시작"은 전처럼 바로 시작.
+- 오른쪽 위 "업데이트": 엔진과 앱 파일만 바꾸고 결과는 그대로 둠. 배포 저장소(`update_config.json`)에서 새 버전을 확인(시작할 때, 6시간마다)하고 버튼을 누르면 적용. 공개 저장소라 로그인은 필요 없음(다른 비공개 저장소를 쓰려면 설정에 `"private": true`를 넣고 이 컴퓨터의 Git 로그인 사용). 자동 확인 끄기: 환경변수 `HBFSWEEP_NO_UPDATE_CHECK=1`.
+- 적용할 때 바뀌는 파일은 `backup_before_<버전>_<시각>/`에 백업하고, 패치·엔진 커밋·`ENGINE_RECIPE`가 바뀐 경우에만 엔진을 다시 빌드. 실패하면 파일을 되돌림. `engines/ runs/ store/ exports/ queue.json settings.json device.txt`는 건드리지 않음.
+
+## 0.7.0 – 0.7.1: plane·블록별 횟수 기록, Origin · RAW 내보내기
+- 기본 실행·개발자 모드의 "plane·블록별 읽기/쓰기/지우기 횟수 기록"을 켜면 점마다 다음을 남긴다 (끄면 이전과 똑같이 실행).
+  - `plane_counts.csv`: plane마다 읽기 페이지 · 쓰기(프로그램) 페이지 · 지우기 블록 · GC 쓰기 페이지. plane 번호 순서 = stack → channel → die → plane.
+  - `block_erase.csv`: 이번 실행에서 지워진 블록(블록 번호·좌표·이번 지우기·누적 지우기).
+  - 결과값 추가: plane당 읽기·쓰기·지우기 최대/평균, 지워진 블록 수, 블록당 지우기 최대. 점 상세에서 CSV를 바로 받음.
+  - 방법: 엔진 원본은 그대로, 이미 있는 관측 기능만 켬. ServeLoop 실행은 `plane_count.py`가 감싸 HBFSim의 물리 주소 heatmap(bin = plane)과 마모 기록 위치(`<점 폴더>/wear/`)를 켬. 엔진 단독은 `hbfsim-reference --address-heatmap-bins <plane 수>`.
+  - 블록별 쓰기 횟수는 엔진이 내보내지 않아 없음 (plane별 쓰기는 정확).
+  - 0.7.1: 이름 있는 파이프를 못 만드는 곳(WSL의 /mnt/c 같은 Windows 드라이브, 네트워크 드라이브)에서는 점 폴더의 heat.jsonl 파일로 받음 (0.7.0은 여기서 실패).
+  - 마모 기록 wear.json·wear.html(블록 314만 개, 합쳐 약 32 MB)은 켜지 않아도 엔진이 ServeLoop/out/hbf-wear 에 쓰던 것이고, 켜면 점 폴더로 옮겨 씀.
+- 내보내기 형식 추가:
+  - Origin: 탭 구분 TXT (UTF-8). 1행 이름(Long Name), 2행 단위(Units), 3행 설명(스윕 id·모델·구성), 그다음 점마다 스윕 인자 + 고른 결과값. Origin에서 Import ASCII로 열면 머리 3행을 이름·단위·설명으로 지정.
+  - RAW: 점별 원본 파일 (system.cfg, cmds.txt, placement.json, metrics.json, 엔진 result.json/summary.json, 횟수 CSV)과 스윕 공통 파일. 폴더 저장은 `raw_<스윕id>/`, 브라우저로 받기는 zip. 스윕을 돌린 기기에만 원본이 있음.
+
+## 0.7.11: 페이지별 읽기·쓰기 횟수 (2026-12-22)
+- "횟수 기록" 아래 "페이지별 횟수까지"(기본 꺼짐). 원본 엔진 `engines/HBFSim`은 고치지 않음: 설치 때 같은 커밋의 사본 `engines/HBFSim-pagecount`에만 `patches/hbfsim-page-counts.patch`를 넣어 따로 빌드하고, 이 옵션을 켠 실행의 시뮬레이션 단계만 그 사본으로 돌림.
+- 점마다 `page_reads.csv`, `page_programs.csv`(한 줄 = 블록, 열 = 페이지), `block_counts.csv`(블록별 읽기·쓰기·지우기), `page_read_hist.csv`. 지우기는 블록 단위라 페이지별 값이 없음.
+- 점 상세의 "횟수 파일 모두 받기 (ZIP)", API `/api/counts.zip?id=…[&p=p000]`.
+- 앱 파일만 바꾼 경우 `install.sh`(Windows `install.bat`)를 한 번 다시 돌려야 이 옵션이 켜짐.
+
+## 0.7.10: MSYS2 직접 설치 고침 (Windows)
+- winget 없이 MSYS2를 받을 때 GitHub의 "최신" 조회 대신 확인된 버전(2026-12-16) 주소를 씀.
+
+## 0.7.9: winget 없이도 자동 설치 (Windows)
+- winget이 없거나 실패하면 공식 배포처(python.org, GitHub의 git-for-windows·msys2-installer)에서 설치 파일을 직접 받아 설치. 서명(Python) 또는 SHA-256(Git, MSYS2)이 맞을 때만 실행.
+- winget 진행 막대가 다시 보임.
+
+## 0.7.8: Windows 클릭 설치 고침 (winget)
+- winget 출력이 화면에 안 보이고 설치 실패도 성공으로 넘어가던 것 고침. winget은 `--source winget`만 씀.
+- 방금 설치한 Python이 PATH에 아직 없어도 표준 설치 위치에서 찾아 이어서 진행. Git도 설치 뒤 실제로 있는지 확인.
+
+## 0.7.7: Windows 설치 고침
+- 클릭 설치가 MSYS2 서명 키 준비(`pacman-key --init`, `--populate msys2`)와 갱신(`pacman -Syu` 2회)을 먼저 함. 직접 하는 방법은 `README_WINDOWS.txt`의 [MSYS2 키 오류].
+- Windows 사용자 이름이 한글이어도 Python 경로가 깨지지 않게 함(설치·실행). 빌드 임시 폴더도 필요하면 앱 폴더 안을 씀.
+- `install.bat`은 끝나도 창이 바로 닫히지 않음. 앱 폴더 경로에 한글·공백이 있으면 클릭 설치가 먼저 알림.
+- 계산과 화면은 0.7.6과 같음.
+
+## 0.7.6: 끝나면 바로 완료 표시 · 개발자 모드 선 그래프 합치기
+- 시뮬레이션이 끝나면 새로고침 없이 바로 "완료"로 바뀜: 저장소 탭 목록은 탭이 열려 있는 동안 자동 갱신(진행 중 기록이 있으면 3초, 없으면 10초마다), 진행 중 기록을 열어 둔 화면도 3초마다 갱신되다 끝나면 멈춤. 다른 탭으로 가면 갱신 중지.
+- 개발자 모드 "2축 그래프 모양"에서 "선 그래프 합치기"를 고르면 2축 스윕 결과가 기본 실행처럼 한 그래프에 선 여러 개로 나옴 (가로축 = 축 1, 색별 선 = 축 2 값, 축 2는 7개 이하). 기본값은 지금처럼 칸 그림(히트맵).
+
+## 0.7.5: 그래프 닫기
+- 결과 그래프 위에 마우스를 올리면 그 그래프 오른쪽 위에만 × 버튼이 나옴 → 누르면 그 그래프가 닫힘 ("그래프 결과값"에서 체크 해제와 같음, 다시 체크하면 다시 열림).
+
+## 명령 한 줄 스윕
+`engines/engines.lock`의 python으로: `python3 sweep_cli.py --server http://127.0.0.1:8790 --x stacks 2 6 2 --metric tpot,power`
+
+## 0.6.0: 엔진 단독 모드 (시나리오 재생)
+- 시뮬레이션 종류 `엔진 단독`: ServeLoop 없이 HBFSim 참조 실행기(`hbfsim-reference`, CMake 대상 `hbfsim_reference`)로 32 시퀀스의 디코드 단계를 재생.
+- 트레이스(engine_mode.py): 층마다 가중치 읽기 + 시퀀스별 KV 읽기(문맥 길이만큼) + 새 토큰 KV 쓰기, `phase`로 층 직렬화, `compute_ns` = ServeLoop FLOPs 표 / (835 TFLOPS x 0.6). 시작 상태(가중치·기존 KV)는 `--initial-image-trace`로 채움.
+- 시나리오: all-hbf(기본: 가중치·KV 모두 HBF), flat, direct-read, demand-fill, reuse-filtered, hbf-streaming, all-hbm.
+- KV가 HBF에 쓰이므로 기본 실행의 쓰기 시간·쓰기 에너지 스윕이 의미를 가짐. 지우기는 HBF가 찰 만큼 오래 돌아야 생김.
+- 코스트: 빠름 1단계 / 보통 2단계 / 정밀 4단계. Llama-3.1-70B 2단계 ≈ 3분/점 (Apple M5 Max 18코어 기준), 8B 1단계 ≈ 2초.
+- dense 모델만 (MoE 미지원). 기존 설치는 `update_060.sh <폴더>`로 앱 파일 교체 + 참조 실행기 빌드.

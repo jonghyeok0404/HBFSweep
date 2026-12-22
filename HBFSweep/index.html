@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>HBFSim 스윕</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f6f7f9;--pane:#fff;--ink:#1d2330;--sub:#5d6677;--line:#dfe3ea;--acc:#2f5fb3;--ok:#1d7a52;--bad:#b23a3a;--run:#b8761a}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:12px 20px;border-bottom:1px solid var(--line);background:var(--pane);display:flex;gap:16px;align-items:baseline}
+header h1{font-size:17px;margin:0}header small{color:var(--sub)}
+main{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;padding:16px}main>div{min-width:0}
+section{background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px}
+h2{font-size:14px;margin:0 0 10px}h3{font-size:13px;margin:14px 0 6px;color:var(--sub);font-weight:600}
+label{display:block;font-size:12px;color:var(--sub);margin:6px 0 2px}
+input,select{width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:4px;font:inherit;background:#fff}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+table.fx{width:100%;border-collapse:collapse}table.fx td{padding:2px 0;font-size:12px}table.fx td:first-child{color:var(--sub);width:58%}
+table.fx input{padding:3px 6px}
+button{font:inherit;padding:7px 14px;border-radius:4px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+.axis{border:1px solid var(--line);border-radius:4px;padding:8px;margin-bottom:8px}
+.msg{color:var(--bad);font-size:12px;min-height:16px;margin-top:6px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--acc)}
+.stat{font-size:12px;color:var(--sub)}
+#chart{width:100%;height:420px}
+.tbl{max-height:360px;overflow:auto;margin-top:10px;border:1px solid var(--line)}
+.tbl table{border-collapse:collapse;width:100%;font-size:12px}.tbl th,.tbl td{padding:4px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th{position:sticky;top:0;background:#eef1f6;text-align:right}.tbl tr:hover td{background:#f3f6fb;cursor:pointer}
+.tbl tr.sel td{background:#e3ecfa}
+.st-done{color:var(--ok)}.st-failed,.st-invalid{color:var(--bad)}.st-running{color:var(--run)}
+#detail{font-size:12px;margin-top:10px}#detail pre{white-space:pre-wrap;color:var(--bad)}
+.tip{position:fixed;pointer-events:none;background:#1d2330;color:#fff;font-size:12px;padding:5px 8px;border-radius:4px;display:none;z-index:9}
+.note{font-size:12px;color:var(--sub);margin-top:8px}
+.mwarn{display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:13px;line-height:1.45}
+.mwarn.danger{display:block;border:1.5px solid var(--bad);background:#fdeaea;color:var(--bad);font-weight:600}
+.mwarn.info{display:block;border:1px solid var(--line);background:#f1f4f9;color:var(--sub)}
+.mwarn.ok{display:block;border:1px solid var(--line);background:transparent;color:var(--sub)}
+.tabs{display:flex;gap:4px}.tab{background:#fff;color:var(--sub);border:1px solid var(--line);padding:4px 12px}.tab.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.mode{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:4px;margin-top:4px;cursor:pointer;font-size:13px}
+.mode input{width:auto}.mode:has(input:checked){border-color:var(--acc);background:#eef3fc}
+#cards{display:none;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px}
+#cards div{border:1px solid var(--line);border-radius:4px;padding:8px 10px}#cards b{display:block;font-size:18px;font-weight:600}#cards span{font-size:12px;color:var(--sub)}
+.gwrap{position:relative}.gclose{position:absolute;top:0;right:0;width:22px;height:22px;display:none;align-items:center;justify-content:center;padding:0;border:1px solid var(--line);border-radius:4px;background:#fff;color:#555;font-size:16px;line-height:1;cursor:pointer;z-index:2}.gwrap:hover .gclose,.gclose:focus-visible{display:flex}.gclose:hover{background:#f3f3f3;color:#000}
+#upb{margin-left:auto;padding:4px 12px;font-size:12.5px}#upb.new{background:var(--run);border-color:var(--run);color:#fff}
+#upanel{position:absolute;right:20px;top:52px;z-index:8;width:min(440px,calc(100vw - 40px));max-height:75vh;overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:13px}
+#upanel h2{margin:0 0 6px}#upanel ul{margin:2px 0 8px;padding-left:18px}#upanel pre{background:#f1f4f9;padding:8px;border-radius:4px;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto}#upanel code{background:#f1f4f9;padding:1px 4px;border-radius:3px}
+.qi{display:flex;gap:6px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}.qi>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.qi small{display:block;color:var(--sub)}
+.qs{padding:2px 8px!important;font-size:12px!important}
+</style></head><body>
+<header><h1>FlashLab HBFSim</h1><nav class="tabs"><button class="tab on" data-m="basic">기본 실행</button><button class="tab" data-m="dev">개발자 모드 · 스윕</button><button class="tab" data-m="store">결과 저장소</button></nav><small id="hdr"></small><button id="upb" class="sec" aria-expanded="false" aria-controls="upanel">업데이트</button></header>
+<div id="upanel" hidden></div>
+<main>
+<div>
+<section id="basicPane">
+<h2>기본 실행</h2>
+<label>AI 모델</label><select id="bmodel"></select>
+<label>워크로드 (논문 3종)</label><select id="bwork"></select>
+<label>메모리 구성</label><div id="bmodes"></div>
+<div class="row2"><div><label>시뮬레이션 종류</label><select id="bkind"><option value="snapshot">스냅샷 (논문 측정)</option><option value="full">전체 구동</option><option value="engine">엔진 단독 (all-hbf 등)</option></select></div>
+<div><label>시뮬레이션 코스트</label><select id="bcost"></select></div></div>
+<div id="bscenRow" style="display:none"><label>엔진 시나리오</label><select id="bscen"></select></div>
+<div class="note" id="bkindNote"></div>
+<h3>스윕</h3>
+<label>주 변수 (가로축)</label>
+<select id="bsp"><option value="">스윕 안 함 (한 번 실행)</option></select>
+<div class="row" id="bspr" style="display:none"><div><label>시작</label><input id="bs0" type="number" step="any"></div><div><label>끝</label><input id="bs1" type="number" step="any"></div><div><label>간격</label><input id="bs2" type="number" step="any"></div></div>
+<div id="bsp2w" style="display:none;margin-top:8px"><label>부 변수 (색으로 구분, 값 최대 7개)</label>
+<select id="bsp2"><option value="">없음 (1차원)</option></select>
+<div class="row" id="bsp2r" style="display:none"><div><label>시작</label><input id="bt0" type="number" step="any"></div><div><label>끝</label><input id="bt1" type="number" step="any"></div><div><label>간격</label><input id="bt2" type="number" step="any"></div></div>
+<div class="note" id="bsp2n"></div></div>
+<div class="note" id="bspNote"></div>
+<div class="note" id="bnote"></div>
+<div class="mwarn" id="bwarn" role="status"></div>
+<label class="mode" style="margin:10px 0 0;font-size:12.5px" title="ServeLoop·엔진 결과는 그대로, plane별 읽기·쓰기·지우기와 블록별 지우기 횟수를 점 폴더에 CSV로 남김"><input type="checkbox" id="bcount" style="width:auto">plane·블록별 읽기/쓰기/지우기 횟수 기록</label>
+<label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="접근된 블록의 페이지마다 매체 읽기·쓰기 횟수를 셈. 지우기는 블록 단위라 블록별로 기록. 이 실행만 집계용 엔진 사본을 쓰고 결과값은 그대로"><input type="checkbox" id="bcountpage" style="width:auto">페이지별 횟수까지 (파일이 커짐)</label>
+<div style="margin-top:12px;display:flex;gap:8px"><button id="bgo">실행</button><button id="bq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button></div>
+<div class="msg" id="bmsg"></div>
+</section>
+<section id="storePane" style="display:none">
+<h2>결과 저장소</h2>
+<div class="stat" id="stInfo"></div>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="stExport" class="sec">이 기기 기록 내보내기</button><button id="stExportAll" class="sec">전체 내보내기</button>
+<label class="sec" style="display:inline-block;margin:0;padding:7px 14px;border:1px solid var(--acc);border-radius:4px;color:var(--acc);cursor:pointer">다른 기기 기록 가져오기<input id="stImport" type="file" accept=".json" style="display:none"></label></div>
+<div class="msg" id="stMsg"></div>
+<label>기기</label><select id="stDev"><option value="">전체</option></select>
+<div class="note">기록 하나 = 한 기기에서 돌린 스윕 하나. 기기 이름·CPU·병렬 수·점별 시간과 CPU 시간·결과가 함께 저장됩니다. 같은 실험 키 = 기기와 병렬 수를 뺀 설정이 같음(기기 비교용).</div>
+</section>
+<section id="devPane" style="display:none">
+<h2>워크로드</h2>
+<label>AI 모델 (ServeLoop 프리셋)</label><select id="model"></select>
+<label>HBM 배치</label><select id="policy"></select>
+<label>요청 방식 (시뮬레이션 종류)</label><select id="rqmode"></select>
+<div id="costRow"><label>시뮬레이션 코스트 (프리셋을 고르면 아래 값이 채워지고, 직접 고쳐도 됨)</label><select id="dcost"></select></div>
+<div id="paperReq"><label>워크로드 (논문 3종, 동시 32 시퀀스)</label><select id="dwork"></select></div>
+<div id="engReq" style="display:none"><div class="row"><div><label>엔진 시나리오</label><select id="dscen"></select></div>
+<div><label>디코드 단계 수</label><input id="eng_steps" type="number" value="2" min="1"></div><div><label>동시 시퀀스</label><input id="eng_batch" type="number" value="32" min="1"></div></div>
+<div class="note">엔진 단독: ServeLoop 없이 HBFSim 참조 실행기로 디코드 단계를 재생합니다(층마다 가중치 읽기 + 시퀀스별 KV 읽기·1토큰 KV 쓰기, 연산 시간은 roofline). HBM 배치 대신 시나리오가 데이터 위치를 정합니다. 지우기는 HBF가 찰 만큼 오래 돌아야 생깁니다.</div></div>
+<div id="snapReq"><div class="row"><div><label>replay 요청 수</label><input id="stream_n" type="number" value="128" min="40"></div>
+<div><label>측정 출력 토큰</label><input id="snap_out" type="number" value="8" min="2"></div><div><label>suffix 토큰</label><input id="snap_suf" type="number" value="16" min="1"></div></div></div>
+<div id="fullReq" style="display:none"><div class="row"><div><label>요청 수</label><input id="full_n" type="number" value="64" min="1"></div>
+<div><label>정밀 계산 비율</label><input id="srate" type="number" value="0.05" step="any" min="0" max="1"></div><div></div></div>
+<div class="note">전체 구동은 요청이 모두 끝날 때까지 돌아 오래 걸립니다. 정밀 계산 비율 0.05 = 반복의 5 %만 HBFSim으로 정밀 계산하고 나머지는 같은 종류의 평균으로 추정(쓰기는 전부 실행). 1 또는 0이면 전부 정밀 계산.</div></div>
+<label>HBM이 차면 KV를</label><select id="kvcold"><option value="none">HBF로 안 보냄 (선점·재계산)</option><option value="hbf">HBF로 옮김 (HBF 쓰기·지우기 발생)</option></select>
+<div id="simpleReq" style="display:none"><div class="row"><div><label>요청 수</label><input id="rq_count" type="number" value="4" min="1"></div>
+<div><label>입력 토큰</label><input id="rq_prompt" type="number" value="256" min="1"></div>
+<div><label>출력 토큰</label><input id="rq_output" type="number" value="16" min="1"></div></div>
+<div class="row"><div><label>도착률 (req/s)</label><input id="rq_rate" type="number" value="2000" step="any"></div><div></div><div></div></div></div>
+<div class="row"><div><label>GPU 최대 TFLOPS</label><input id="peak" type="number" value="835" step="any"></div>
+<div><label>연산 효율</label><input id="eff" type="number" value="0.6" step="any"></div></div>
+<div class="row" id="moe" style="display:none"><div><label>MoE 핫 전문가 수</label><input id="r_hot" type="number" value="2"></div>
+<div><label>핫 전문가 비중</label><input id="r_mass" type="number" value="0.9" step="any"></div><div><label>라우팅 α</label><input id="r_alpha" type="number" value="1.2" step="any"></div></div>
+<h3>스윕 축 (최대 2개)</h3>
+<div class="axis" id="ax0"></div><div class="axis" id="ax1"></div>
+<div class="row2"><div><label>2축 그래프 모양</label><select id="dchart"><option value="">칸 그림 (히트맵)</option><option value="lines">선 그래프 합치기 (가로축 = 축 1, 색별 선 = 축 2 값, 7개 이하)</option></select></div><div></div></div>
+<h3>고정값 (스윕하지 않는 인자)</h3>
+<table class="fx" id="fixed"></table>
+<div class="row2" style="margin-top:10px"><div><label>병렬 작업 수 (CPU)</label><input id="workers" type="number" min="1"></div><div></div></div>
+<div class="mwarn" id="dwarn" role="status"></div>
+<label class="mode" style="margin:10px 0 0;font-size:12.5px" title="ServeLoop·엔진 결과는 그대로, plane별 읽기·쓰기·지우기와 블록별 지우기 횟수를 점 폴더에 CSV로 남김"><input type="checkbox" id="dcount" style="width:auto">plane·블록별 읽기/쓰기/지우기 횟수 기록</label>
+<label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="접근된 블록의 페이지마다 매체 읽기·쓰기 횟수를 셈. 지우기는 블록 단위라 블록별로 기록. 이 실행만 집계용 엔진 사본을 쓰고 결과값은 그대로"><input type="checkbox" id="dcountpage" style="width:auto">페이지별 횟수까지 (파일이 커짐)</label>
+<div style="margin-top:12px;display:flex;gap:8px"><button id="go">스윕 시작</button><button id="dq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button><button id="stop" class="sec" disabled>중단</button></div>
+<div class="msg" id="msg"></div>
+<div class="note">die 수가 16 이하면 채널 = die 수, 그 이상이면 채널 16 × 채널당 die. 채널 버스 = die 대역폭 × 채널당 die. HBM 대역폭은 핀 속도로 바꿔 넣음 (채널 32 × 64bit). 에너지 값은 열 모델에도 쓰여서, 온도가 스로틀 기준을 넘으면 지연에도 반영됨. 전력 = 시뮬레이터가 센 동적 에너지 ÷ 실행 구간 + 정적 전력(cfg의 스택당 HBF 2 W·HBM 3 W × 스택 수). OCP HBF grade 2의 HBIO 96 GB/s/채널 상한은 그대로라 die 대역폭을 올려도 그 이상은 반영 안 될 수 있음.</div>
+</section>
+<section id="queuePane" style="margin-top:16px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">대기열 <span class="stat" id="qcnt"></span></h2><div style="display:flex;gap:6px"><button id="qpause" class="sec qs" style="display:none">일시정지</button><button id="qclear" class="sec qs" style="display:none">비우기</button></div></div>
+<div id="qbody"></div><div class="msg" id="qmsg"></div>
+</section>
+</div>
+<div>
+<section>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+<h2 id="title" style="margin:0">결과</h2>
+<div style="display:flex;gap:8px;align-items:center"><details id="mpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">그래프 결과값 ▾</summary><div id="mlist" style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:4px;padding:8px 10px;width:320px;max-height:360px;overflow:auto;font-size:12px"></div></details><select id="cols" title="그래프 배치" style="width:auto"><option value="1">1열</option><option value="2">2열</option><option value="3">3열</option></select><details id="xpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">내보내기 ▾</summary><div id="xpanel" style="position:absolute;right:0;z-index:6;background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px 12px;width:400px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
+<label>저장 폴더 · 앱이 도는 컴퓨터(<span id="xdev"></span>)의 홈 폴더 안</label><div style="display:flex;gap:6px"><input id="xdir" style="flex:1"><button class="sec" id="xdirSave" title="다음에도 이 폴더를 쓰도록 서버에 저장">기본으로</button></div>
+<label>하위 폴더 (비우면 저장 폴더에 바로)</label><input id="xsub">
+<label>형식</label><div style="display:flex;gap:10px;flex-wrap:wrap"><label class="mode" style="margin:0"><input type="checkbox" id="xf_svg" style="width:auto">SVG</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_png" style="width:auto">PNG</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_pdf" style="width:auto">PDF</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_csv" style="width:auto">CSV</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_json" style="width:auto">JSON</label><label class="mode" style="margin:0" title="Origin 가져오기용 탭 구분 TXT: 1행 이름, 2행 단위, 3행 설명"><input type="checkbox" id="xf_origin" style="width:auto">Origin</label><label class="mode" style="margin:0" title="점별 원본: 설정·명령·엔진 결과 JSON·횟수 CSV (이 기기에서 돈 스윕만)"><input type="checkbox" id="xf_raw" style="width:auto">RAW</label></div>
+<div class="row2"><div><label>PNG·PDF 배율</label><select id="xscale"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></div><div><label>그래프</label><select id="xwhich"><option value="picked">화면에 고른 결과값</option><option value="all">값이 있는 모든 결과값</option></select></div></div>
+<label class="mode"><input type="checkbox" id="xsep" style="width:auto">그래프마다 따로</label><label class="mode"><input type="checkbox" id="xgrid" style="width:auto">화면 배치(열 수)대로 한 장</label>
+<div style="display:flex;gap:6px;margin-top:8px"><button id="xgo">폴더에 저장</button><button class="sec" id="xdl">브라우저로 받기</button></div>
+<div class="msg" id="xmsg" style="white-space:pre-wrap;word-break:break-all"></div>
+<div class="note">PDF는 래스터(그림 한 장)입니다. 같은 이름이 있으면 덮어쓰지 않고 _2를 붙이며, 폴더마다 manifest.json에 스윕 id·결과값·시각을 남깁니다. CSV = 점별 인자·결과값 전체, JSON = 스윕 상태 원본. 원격 접속(맥북)이어도 저장은 앱이 도는 컴퓨터에 됩니다. 브라우저로 받기는 브라우저의 다운로드 폴더로 받습니다. Origin = 탭 구분 TXT (1행 이름, 2행 단위, 3행 설명; Origin에서 Import ASCII). RAW = 점별 원본(설정·명령·엔진 결과 JSON·횟수 CSV), 이 기기에서 돈 스윕만.</div></div></details><select id="past" style="width:200px"></select><button id="csv" class="sec" disabled>CSV</button></div></div>
+<div class="bar"><i id="prog" style="width:0"></i></div><div class="stat" id="pstat">스윕을 시작하면 여기 결과가 채워집니다.</div>
+<div id="charts"></div><div id="cards"></div>
+<div class="tbl" id="tbl"></div><div class="tbl" id="stTbl" style="display:none"></div>
+<div id="detail"></div>
+</section>
+<section style="margin-top:16px">
+<h2>그래프 합치기 (같은 인자로 돌린 1차원 스윕끼리)</h2>
+<div class="row"><div><label>x 인자</label><select id="ovX"></select></div><div><label>결과값</label><select id="ovM"></select></div><div><label>기기</label><select id="ovDev"><option value="">전체</option></select></div></div>
+<div class="tbl" id="ovList" style="max-height:260px"></div>
+<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button id="ovDraw">그리기</button><button id="ovSvg" class="sec" disabled>SVG 저장</button><button id="ovPng" class="sec" disabled>PNG 저장</button><button id="ovFolder" class="sec" disabled title="내보내기의 저장 폴더·형식(SVG/PNG/PDF)으로">폴더에 저장</button><button id="ovRefresh" class="sec">목록 새로고침</button></div>
+<div class="msg" id="ovMsg"></div>
+<div class="note">최대 7개. 색과 점 모양을 함께 바꿔 구분하고, 선 끝에 이름표를 붙입니다. 이름 칸을 고치면 그래프 이름표에 반영됩니다. 결과 저장소(이 기기 + 가져온 기기)의 끝난 1차원 스윕이 목록에 나옵니다.</div>
+<div id="ovChart" style="margin-top:10px;overflow:auto"></div>
+</section>
+</div>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const $=id=>document.getElementById(id);let META,CUR=null,SEL=null,timer=null;
+const fmt=v=>v==null?'–':(typeof v!=='number'?v:(Math.abs(v)>=1e6?v.toExponential(3):(Math.abs(v)>=100?v.toFixed(1):(Math.abs(v)>=1?v.toFixed(3):v.toPrecision(3)))));
+async function init(){
+ META=await (await fetch('/api/meta')).json();
+ if(!META.page_counts_ok)['bcountpage','dcountpage'].forEach(i=>{$(i).disabled=true;$(i).parentElement.title='집계용 엔진이 없음: install.sh (Windows는 install.bat)를 다시 실행하면 켜짐';$(i).parentElement.style.opacity=.5;});
+ META.models.forEach(m=>{$('model').add(new Option(m.replace('.json',''),m));$('bmodel').add(new Option(m.replace('.json',''),m));});
+ $('bmodes').innerHTML=META.basic_modes.map((b,i)=>`<label class="mode"><input type="radio" name="bm" value="${b.id}" ${b.id==='2h6f'?'checked':''}>${b.label}</label>`).join('')+'<div class="note">논문의 GPU는 H200 NVL 측정 프로파일(미공개)이고 정상 상태 디코드 단계를 측정하므로, TPOT 숫자는 논문과 직접 비교되지 않습니다.</div>';
+ $('bnote').textContent=`FlashLab 논문 4장 설정 그대로: 스택 자리 8개 (HBM4 48 GiB·2.0 TB/s, HBF 512 GiB·Grade 2, FTL 변환 캐시 0.1 %), HBM 배치 KV 우선, 요청당 8K 토큰·동시 32 시퀀스, 정상 상태 디코드 단계를 설치해 16토큰 입력 + 8토큰 출력의 TPOT 측정. GPU는 측정 프로파일이 공개되지 않아 roofline ${META.paper_gpu.peak_tflops} TFLOPS(H200 NVL BF16) × ${META.paper_gpu.efficiency}로 근사. MoE 모델은 이 방식 불가(ServeLoop 공개판 제한). 70B 한 번에 수 분~수십 분.`;
+ Object.entries(META.workloads).forEach(([k,w])=>{$('bwork').add(new Option(w.label,k));$('dwork').add(new Option(w.label,k));});$('bwork').value='balanced';$('dwork').value='balanced';
+ Object.entries(META.policies).forEach(([k,l])=>$('policy').add(new Option(l,k)));
+ Object.entries(META.request_modes).forEach(([k,l])=>$('rqmode').add(new Option(l,k)));
+ Object.entries(META.engine_scenarios||{}).forEach(([k,l])=>{$('dscen').add(new Option(l,k));$('bscen').add(new Option(l,k));});
+ $('rqmode').onchange=()=>{const m=$('rqmode').value;$('paperReq').style.display=m!=='simple'?'':'none';$('snapReq').style.display=m==='snapshot'?'':'none';$('fullReq').style.display=m==='full'?'':'none';$('simpleReq').style.display=m==='simple'?'':'none';$('costRow').style.display=m==='simple'?'none':'';$('engReq').style.display=m==='engine'?'':'none';$('policy').disabled=m==='engine';$('kvcold').disabled=m==='engine';if(m!=='simple'){costFill($('dcost'),m);dcostApply();}};
+ $('hdr').textContent=`기기 ${META.device} · v${META.app_version} · CPU ${META.cpus}`;
+ $('stExport').onclick=()=>location.href='/api/store/export?device='+encodeURIComponent(META.device);
+ $('stExportAll').onclick=()=>location.href='/api/store/export';
+ $('stImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=await (await fetch('/api/store/import',{method:'POST',body:await f.text()})).json();$('stMsg').textContent=j.error||`가져옴 ${j.added}개, 건너뜀 ${j.skipped}개 (이미 있거나 형식 다름)`;loadStore();}catch(err){$('stMsg').textContent='가져오기 실패: '+err;}e.target.value='';};
+ $('stDev').onchange=renderStore;
+ $('bgo').onclick=startBasic;
+ ['model','bmodel'].forEach(i=>{const o=[...$(i).options].find(o=>o.value.startsWith('llama31-70b'));if(o)$(i).value=o.value;});
+ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));const m=t.dataset.m;$('basicPane').style.display=m==='basic'?'':'none';$('devPane').style.display=m==='dev'?'':'none';$('storePane').style.display=m==='store'?'':'none';$('stTbl').style.display=m==='store'?'':'none';if(m==='store')loadStore();else clearTimeout(stTimer);});
+ $('workers').value=META.workers;
+ $('model').onchange=()=>$('moe').style.display=META.moe[$('model').value]?'grid':'none';
+ const opts=Object.entries(META.params);
+ [0,1].forEach(i=>{$('ax'+i).innerHTML=`<label>축 ${i+1} 인자</label><select id="a${i}p"><option value="">${i?'(1차원 스윕)':'선택'}</option>${opts.map(([k,v])=>`<option value="${k}">${v.label} [${v.unit}]</option>`).join('')}</select>
+ <div class="row"><div><label>시작</label><input id="a${i}s" type="number" step="any"></div><div><label>끝</label><input id="a${i}e" type="number" step="any"></div><div><label>간격</label><input id="a${i}t" type="number" step="any"></div></div>`;
+  $('a'+i+'p').onchange=()=>{const k=$('a'+i+'p').value;if(k){const d=META.params[k].default;$('a'+i+'s').value=d/2;$('a'+i+'e').value=d;$('a'+i+'t').value=d/2;}refreshFixed();};});
+ $('fixed').innerHTML=opts.map(([k,v])=>`<tr id="fr_${k}"><td>${v.label} [${v.unit}]</td><td><input id="f_${k}" type="number" step="any" value="${v.default}"></td></tr>`).join('');
+ $('mlist').innerHTML=META.metrics.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center;margin:3px 0;color:var(--ink)"><input type="checkbox" value="${k}" ${k==='tpot_decode_ms'?'checked':''} style="width:auto">${l.trim()}</label>`).join('');
+ $('mlist').querySelectorAll('input').forEach(c=>c.onchange=draw);
+ META.metrics.forEach(([k,l])=>$('ovM').add(new Option(l.trim(),k)));$('ovM').value='tpot_decode_ms';
+ $('go').onclick=start;$('stop').onclick=stop;$('bq').onclick=()=>qAdd(basicBody(),'bmsg');$('dq').onclick=()=>qAdd(devBody(),'msg');
+ // 기본 실행: 종류·코스트·1차원 스윕
+ const costFill=(sel,kind,keep)=>{const v=keep?sel.value:'normal';sel.innerHTML='';Object.entries(META.sim_costs[kind]||{}).forEach(([k,c])=>sel.add(new Option(kind==='engine'?`${c.label} — 디코드 ${c.steps}단계`:kind==='snapshot'?`${c.label} — replay ${c.stream}요청, 출력 ${c.output}토큰`:`${c.label} — 요청 ${c.requests}개, 정밀 계산 ${Math.round(c.sample_rate*100)} %`,k)));sel.value=META.sim_costs[kind]&&META.sim_costs[kind][v]?v:'normal';};
+ const bkindNote=()=>{$('bscenRow').style.display=$('bkind').value==='engine'?'':'none';$('bkindNote').textContent=$('bkind').value==='engine'?'엔진 단독: ServeLoop 없이 HBFSim 참조 실행기로 32 시퀀스 디코드 단계를 재생. all-hbf면 KV도 HBF에 써서 쓰기 시간·쓰기 에너지가 결과에 들어갑니다. 70B 2단계 ≈ 3분/점 (CPU 18개 기준). 8H 구성은 all-hbm으로 고정.':$('bkind').value==='snapshot'?'스냅샷: 서빙이 안정된 시점의 디코드 단계만 측정(논문 방식). HBF에는 가중치 읽기만 일어나 쓰기·지우기가 0입니다.':'전체 구동: 요청을 처음부터 끝까지 돌리고, HBM이 차면 KV를 HBF로 옮깁니다(쓰기·지우기 발생). 오래 걸립니다.';};
+ $('bkind').onchange=()=>{costFill($('bcost'),$('bkind').value);bkindNote();};costFill($('bcost'),'snapshot');bkindNote();
+ META.basic_sweep.forEach(k=>$('bsp').add(new Option(`${META.params[k].label} [${META.params[k].unit}]`,k)));
+ $('bsp').onchange=()=>{const k=$('bsp').value;$('bspr').style.display=k?'':'none';if(k){const d=META.params[k].default;$('bs0').value=d/2;$('bs1').value=d*2;$('bs2').value=d/2;}
+  $('bspNote').textContent=(k==='hbf_program_us'||k==='hbf_program_pj_bit')&&$('bkind').value==='snapshot'?'쓰기 시간·쓰기 에너지는 HBF에 쓰기가 생겨야 결과가 달라집니다. 스냅샷에서는 쓰기가 없어 결과가 평평하게 나옵니다 → 엔진 단독(all-hbf) 또는 전체 구동을 고르세요.':'';};
+ $('bkind').addEventListener('change',()=>$('bsp').onchange());
+ // 부 변수: 주 변수와 다른 기본 스윕 인자 하나, 값 개수(=선 개수) 표시
+ const bsp2Fill=()=>{const k=$('bsp').value,cur=$('bsp2').value;$('bsp2w').style.display=k?'':'none';
+  $('bsp2').innerHTML='<option value="">없음 (1차원)</option>'+META.basic_sweep.filter(x=>x!==k).map(x=>`<option value="${x}">${META.params[x].label} [${META.params[x].unit}]</option>`).join('');
+  if(cur&&cur!==k)$('bsp2').value=cur;bsp2Show();};
+ const bsp2Cnt=()=>{const a=+$('bt0').value,b=+$('bt1').value,t=+$('bt2').value;return t>0&&b>=a?Math.floor((b-a)/t+1e-9)+1:(a===b?1:0);};
+ const bsp2Show=()=>{const k=$('bsp2').value;$('bsp2r').style.display=k?'':'none';const n=k?bsp2Cnt():0;
+  $('bsp2n').textContent=k?(n>7?`값 ${n}개: 7개 이하로 줄이세요 (간격을 넓히기)`:`선 ${n}개 · 가로축 ${META.params[$('bsp').value].label}, 색 ${META.params[k].label}`):'';$('bsp2n').style.color=n>7?'var(--bad)':'';};
+ $('bsp').addEventListener('change',bsp2Fill);
+ $('bsp2').onchange=()=>{const k=$('bsp2').value;if(k){const d=META.params[k].default;$('bt0').value=d/2;$('bt1').value=d*2;$('bt2').value=d/2;}bsp2Show();};
+ ['bt0','bt1','bt2'].forEach(i=>$(i).addEventListener('input',bsp2Show));
+ // 개발자: 코스트 프리셋 → 세부 값
+ const dcostApply=()=>{const kind=$('rqmode').value,c=(META.sim_costs[kind]||{})[$('dcost').value];if(!c)return;if(kind==='engine'){$('eng_steps').value=c.steps;}else if(kind==='snapshot'){$('stream_n').value=c.stream;$('snap_out').value=c.output;$('snap_suf').value=c.suffix;}else{$('full_n').value=c.requests;$('srate').value=c.sample_rate;}};
+ $('dcost').onchange=dcostApply;
+ $('ovRefresh').onclick=ovLoad;$('ovX').onchange=ovRender;$('ovDev').onchange=ovRender;$('ovDraw').onclick=ovDraw;
+ $('ovSvg').onclick=()=>{if(!OVSVG)return;dl(new Blob([OVSVG],{type:'image/svg+xml'}),`hbfsweep_overlay_${$('ovM').value}.svg`);};
+ $('ovPng').onclick=ovPng;$('rqmode').onchange();ovLoad();
+ ['b','d'].forEach(w=>{const pane=$(w==='b'?'basicPane':'devPane');pane.addEventListener('change',()=>memCheck(w));pane.addEventListener('input',e=>{if(e.target.type==='number')memCheck(w);});memCheck(w);});
+ $('csv').onclick=()=>CUR&&(location.href='/api/csv?'+curQ());
+ 
+ $('past').add(new Option('이번 세션 스윕',''));META.sweeps.forEach(s=>$('past').add(new Option(s,s)));
+ $('past').onchange=()=>{if($('past').value)load($('past').value)};
+ $('a0p').value='hbf_stacks';$('a0p').onchange();
+ qLoad();upInit();
+}
+function refreshFixed(){Object.keys(META.params).forEach(k=>{$('fr_'+k).style.opacity=([$('a0p').value,$('a1p').value].includes(k))?.35:1});}
+function devBody(){const axes=[0,1].map(i=>$('a'+i+'p').value?{param:$('a'+i+'p').value,start:$('a'+i+'s').value,end:$('a'+i+'e').value,step:$('a'+i+'t').value}:null).filter(Boolean);
+ const fixed={};Object.keys(META.params).forEach(k=>fixed[k]=$('f_'+k).value);
+ return {model:$('model').value,policy:$('policy').value,request_mode:$('rqmode').value,workload:$('dwork').value,kv_cold:$('kvcold').value,full_requests:$('full_n').value,sample_rate:$('srate').value,
+  sim_cost:$('dcost').value,scenario:$('dscen').value,engine_steps:$('eng_steps').value,engine_batch:$('eng_batch').value,stream_requests:$('stream_n').value,snap_output_tokens:$('snap_out').value,snap_suffix_tokens:$('snap_suf').value,peak_tflops:$('peak').value,efficiency:$('eff').value,...($('dchart').value?{chart:$('dchart').value}:{}),workers:$('workers').value,
+  counts:$('dcount').checked,...pageOpt('dcount'),requests:{count:$('rq_count').value,prompt:$('rq_prompt').value,output:$('rq_output').value,rate:$('rq_rate').value},axes,fixed,router:{hot_experts:$('r_hot').value,hot_mass:$('r_mass').value,alpha:$('r_alpha').value}};}
+function basicBody(){const ax=$('bsp').value?[{param:$('bsp').value,start:$('bs0').value,end:$('bs1').value,step:$('bs2').value}]:[];
+ if(ax.length&&$('bsp2').value)ax.push({param:$('bsp2').value,start:$('bt0').value,end:$('bt1').value,step:$('bt2').value});
+ const bmEl=document.querySelector('input[name=bm]:checked');
+ return {mode:'basic',model:$('bmodel').value,basic_mode:bmEl?bmEl.value:'',workload:$('bwork').value,
+  request_mode:$('bkind').value,sim_cost:$('bcost').value,scenario:$('bscen').value,axes:ax,counts:$('bcount').checked,...pageOpt('bcount'),workers:$('workers').value||META.workers};}
+// HBM 넘침 점검: 설정이 바뀌면 서버에 물어 빨간 경고 / 평평 안내를 띄움
+const chkT={},chkN={};
+function memCheck(which){clearTimeout(chkT[which]);chkT[which]=setTimeout(async()=>{
+ const el=$(which==='b'?'bwarn':'dwarn');let body;try{body=which==='b'?basicBody():devBody();}catch(e){return;}
+ const n=chkN[which]=(chkN[which]||0)+1;
+ try{const j=await (await fetch('/api/check',{method:'POST',body:JSON.stringify(body)})).json();if(n!==chkN[which])return;
+  el.className='mwarn'+(j.msg&&j.level!=='skip'?' '+j.level:'');el.textContent=j.level==='danger'?'⚠ '+j.msg:(j.msg||'');}catch(e){}},350);}
+async function start(){
+ $('msg').textContent='';
+ const body=devBody();
+ const r=await fetch('/api/start',{method:'POST',body:JSON.stringify(body)});const j=await r.json();
+ if(j.error){$('msg').textContent=j.error;return;}
+ $('past').add(new Option(j.id,j.id),1);$('past').value=j.id;load(j.id);
+}
+async function startBasic(){
+ $('bmsg').textContent='';
+ const body=basicBody();
+ const r=await fetch('/api/start',{method:'POST',body:JSON.stringify(body)});const j=await r.json();
+ if(j.error){$('bmsg').textContent=j.error;return;}
+ $('past').add(new Option(j.id,j.id),1);$('past').value=j.id;load(j.id);
+}
+// ---- 0.8.0: 대기열 ----
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'X-HBFSweep':'1'},body:JSON.stringify(b||{})});return r.json();};
+let QT=0,QFOLLOW=false,QSEEN=new Set();
+async function qAdd(body,box){$(box).textContent='';$(box).style.color='';const idle=!(await qGet()).running.length;const j=await post('/api/queue/add',body);
+ if(j.error){$(box).textContent=j.error;return;}
+ $(box).style.color='var(--ok)';$(box).textContent=`대기열에 넣었습니다 (${j.position}번째)`;setTimeout(()=>{if($(box).textContent.startsWith('대기열에'))$(box).textContent='';$(box).style.color='';},4000);
+ if(idle&&j.position===1)QFOLLOW=true;setTimeout(qLoad,300);}
+const qGet=async()=>(await fetch('/api/queue')).json();
+async function qOp(op,qid){const j=await post('/api/queue/op',{op,qid});$('qmsg').textContent=j.error||'';qLoad();}
+async function qLoad(){clearTimeout(QT);let q=null;try{q=await qGet();qRender(q);}catch(e){}QT=setTimeout(qLoad,q&&(q.running.length||q.items.length||q.starting)?2000:6000);}
+function qRender(q){
+ q.running.concat(q.history.map(h=>h.sweep).filter(Boolean)).forEach(s=>{if(!QSEEN.has(s.id)){QSEEN.add(s.id);if(![...$('past').options].some(o=>o.value===s.id))$('past').add(new Option(s.id,s.id),1);}});
+ if(QFOLLOW&&q.running.length){QFOLLOW=false;$('past').value=q.running[0].id;load(q.running[0].id);}
+ $('qcnt').textContent=q.items.length?`${q.items.length}개 대기`:'';$('qpause').style.display=q.items.length||q.paused?'':'none';$('qclear').style.display=q.items.length?'':'none';
+ $('qpause').textContent=q.paused?'계속':'일시정지';$('qpause').onclick=()=>qOp(q.paused?'resume':'pause');
+ $('qclear').onclick=()=>{if(confirm(`대기 중인 작업 ${q.items.length}개를 모두 지울까요? 도는 작업은 그대로 둡니다.`))qOp('clear');};
+ let h='';
+ if(q.paused&&q.items.length)h+=`<div class="mwarn info" style="margin:8px 0">${{restart:'앱이 다시 시작되어 대기열을 멈춰 두었습니다.',update:'업데이트 때문에 대기열을 멈춰 두었습니다.'}[q.reason]||'일시정지됨: 도는 작업이 끝나도 다음 작업을 시작하지 않습니다.'} "계속"을 누르면 이어집니다.</div>`;
+ q.running.forEach(s=>{h+=`<div class="qi"><div>${esc(s.label)}<small class="st-running">실행 중 ${s.done+s.failed}/${s.total}${s.failed?` · 실패 ${s.failed}`:''} · ${hms(Date.now()/1000-s.started)}</small></div><button class="sec qs" data-v="${s.id}">보기</button><button class="sec qs" data-c="${s.id}">중단</button></div>`;});
+ if(q.starting)h+=`<div class="qi"><div>${esc(q.starting)}<small>시작하는 중</small></div></div>`;
+ q.items.forEach((x,i)=>{h+=`<div class="qi"><div>${i+1}. ${esc(x.label)}<small>점 ${x.points}개 · 병렬 ${x.workers}</small></div><button class="sec qs" data-o="up" data-q="${x.qid}" aria-label="위로" ${i?'':'disabled'}>↑</button><button class="sec qs" data-o="down" data-q="${x.qid}" aria-label="아래로" ${i<q.items.length-1?'':'disabled'}>↓</button><button class="sec qs" data-o="remove" data-q="${x.qid}" aria-label="대기열에서 빼기">×</button></div>`;});
+ if(!q.running.length&&!q.items.length&&!q.starting)h+='<div class="stat" style="margin-top:6px">비어 있음. 설정을 고르고 "대기열에 추가"를 누르면 앞의 작업이 끝날 때마다 하나씩 이어서 돕니다.</div>';
+ const past=q.history.filter(x=>!x.sweep||x.sweep.finished);
+ if(past.length)h+=`<details style="margin-top:8px" ${$('qhist')&&$('qhist').open?'open':''} id="qhist"><summary class="stat" style="cursor:pointer">대기열에서 끝난 작업 ${past.length}개</summary>`+past.map(x=>{const s=x.sweep;return `<div class="qi"><div>${esc(x.label)}<small class="${x.error||s&&s.failed?'st-failed':'st-done'}">${x.error?'시작 실패: '+esc(x.error):!s?'기록은 결과 저장소에':s.cancelled?'중단됨':`완료 ${s.done}/${s.total}${s.failed?` · 실패 ${s.failed}`:''} · ${hms(s.finished-s.started)}`}</small></div>${s?`<button class="sec qs" data-v="${s.id}">보기</button>`:''}</div>`;}).join('')+'<div style="margin-top:6px"><button class="sec qs" data-o="clear_history">이 목록 지우기</button></div></details>';
+ $('qbody').innerHTML=h;
+ $('qbody').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{$('past').value=b.dataset.v;load(b.dataset.v);});
+ $('qbody').querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{b.disabled=true;await fetch('/api/cancel',{method:'POST',body:JSON.stringify({id:b.dataset.c})});qLoad();});
+ $('qbody').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>qOp(b.dataset.o,b.dataset.q));}
+// ---- 0.8.0: 업데이트 ----
+let UPT=0,UPV=null,UPGO=null,UPSIG='';
+function upInit(){$('upb').onclick=()=>{const p=$('upanel');p.hidden=!p.hidden;$('upb').setAttribute('aria-expanded',!p.hidden);if(!p.hidden)upLoad();};
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')$('upanel').hidden=true;});upLoad();}
+async function upLoad(){clearTimeout(UPT);let v=null;
+ try{v=await (await fetch('/api/update')).json();if(UPGO&&v.current===UPGO){location.reload();return;}UPV=v;upRender(v);}catch(e){if(UPGO){$('upanel').innerHTML='<h2>업데이트</h2><p>앱이 다시 시작되는 중입니다. 잠시 뒤 화면이 새로 열립니다.</p>';}}
+ UPT=setTimeout(upLoad,UPGO||!v||v.applying||v.state==='checking'?1000:$('upanel').hidden?60000:5000);}
+async function upPost(u,b){const j=await post(u,b);if(j.error){alert(j.error);return false;}setTimeout(upLoad,150);return true;}
+function upRender(v){
+ const av=v.state==='available';$('upb').hidden=v.state==='unset';$('upb').classList.toggle('new',av||v.restart_needed);$('upb').textContent=v.applying?'업데이트 중…':v.restart_needed?'다시 실행 필요':av?`새 버전 ${v.latest}`:'업데이트';
+ const sig=JSON.stringify(v);if(sig===UPSIG)return;UPSIG=sig;
+ let h=`<h2>업데이트</h2><div class="stat">지금 버전 ${esc(v.current)}${v.checked?' · 확인 '+new Date(v.checked*1000).toLocaleString():''}</div>`;
+ const again='<button class="sec" id="upchk">다시 확인</button>';
+ if(v.restart_needed)h+=`<p><b>${esc(v.latest)} 파일을 적용했습니다.</b> 앱 창을 닫고 다시 실행하면 새 버전으로 뜹니다.</p>`;
+ else if(v.applying)h+=`<p><b>${esc(v.latest)} 적용 중:</b> ${esc(v.step)}</p>${v.log?`<pre>${esc(v.log)}</pre>`:''}<div class="stat">이 창을 닫아도 계속 진행됩니다. 앱은 끄지 마세요.</div>`;
+ else{
+  if(v.apply_error)h+=`<p class="msg">업데이트하지 못했습니다.</p><pre>${esc(v.apply_error)}</pre>`;
+  if(v.state==='checking')h+='<p>확인하는 중…</p>';
+  else if(v.state==='unset')h+='<p>업데이트를 받을 저장소가 정해지지 않았습니다 (<code>update_config.json</code>).</p>';
+  else if(v.state==='latest')h+=`<p>최신 버전입니다.</p>${again}`;
+  else if(av){h+=`<p><b>새 버전 ${esc(v.latest)}</b></p>`+v.notes.map(n=>`<div><b>${esc(n.version)}</b> <span class="stat">${esc(n.date)}</span><ul>${n.notes.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')
+   +`<div class="stat">엔진과 앱 화면만 바꿉니다. 지금까지의 결과, 대기열, 설정은 그대로 둡니다. ${v.engine?'<b>엔진도 다시 빌드하므로 몇 분 걸립니다.</b>':'엔진은 다시 빌드하지 않습니다.'} 끝나면 앱이 다시 시작됩니다.</div>`
+   +(v.busy?'<p class="msg">도는 스윕이 있어 지금은 업데이트할 수 없습니다. 끝나거나 중단한 뒤 누르세요.</p>':'')+`<div style="display:flex;gap:8px;margin-top:10px"><button id="upgo" ${v.busy?'disabled':''}>업데이트</button>${again}</div>`;}
+  else if(v.state==='error'){h+=`<p class="msg">${esc(v.error)}</p>`;
+   if(v.error_kind==='login'&&v.private)h+=(v.windows?'<p>이 컴퓨터에서 처음이면 GitHub 로그인이 한 번 필요합니다. 버튼을 누르면 로그인 창이 뜹니다.</p><button id="uplogin">로그인하고 확인</button> ':`<p>이 컴퓨터의 터미널에서 한 번만 아래를 실행해 GitHub에 로그인한 뒤 "다시 확인"을 누르세요.</p><pre>${v.platform==='darwin'?'brew install gh\n':''}gh auth login --hostname github.com --git-protocol https --web\ngh auth setup-git</pre>`)+again+'<div class="stat" style="margin-top:6px">로그인했는데도 안 되면 저장소 주인에게 초대를 요청하세요.</div>';
+   else h+=again;}
+  else h+=again;}
+ $('upanel').innerHTML=h;
+ if($('upchk'))$('upchk').onclick=()=>upPost('/api/update/check',{});if($('uplogin'))$('uplogin').onclick=()=>upPost('/api/update/check',{interactive:true});
+ if($('upgo'))$('upgo').onclick=async()=>{$('upgo').disabled=true;if(await upPost('/api/update/apply',{}))UPGO=v.latest;};
+ if(v.apply_error||v.restart_needed)UPGO=null;}
+let STORE=[];
+async function loadStore(){const j=await (await fetch('/api/store')).json();STORE=j.records;
+ const m=j.machine;$('stInfo').textContent=`이 기기: ${m.device} (${m.cpu}, CPU ${m.cpus}개, 메모리 ${m.memory_gb} GB, ${m.os}) · 기록 ${STORE.length}개`;
+ const devs=[...new Set(STORE.map(r=>r.device))];const cur=$('stDev').value;$('stDev').innerHTML='<option value="">전체</option>'+devs.map(d=>`<option>${d}</option>`).join('');$('stDev').value=devs.includes(cur)?cur:'';renderStore();
+ clearTimeout(stTimer);if($('storePane').style.display!=='none')stTimer=setTimeout(loadStore,STORE.some(r=>!r.final)?3000:10000);}
+// 0.7.11: 페이지별 횟수. 고를 때만 page_counts 키를 보냄
+function pageOpt(i){return $(i).checked&&$(i+'page').checked?{page_counts:true}:{};}
+['bcount','dcount'].forEach(i=>{const c=$(i),p=$(i+'page');p.addEventListener('change',()=>{if(p.checked)c.checked=true;});c.addEventListener('change',()=>{if(!c.checked)p.checked=false;});});
+let stTimer=0,recTimer=0;
+function hms(s){if(s==null)return'–';s=Math.round(s);return s>=3600?`${(s/3600)|0}h ${((s%3600)/60)|0}m`:s>=60?`${(s/60)|0}m ${s%60}s`:`${s}s`;}
+function renderStore(){const dv=$('stDev').value;const rs=STORE.filter(r=>!dv||r.device===dv);
+ let h='<table><tr><th>기기</th><th>시작</th><th>모델</th><th>구분</th><th>구성/배치</th><th>요청 방식</th><th>워크로드</th><th>스윕 축</th><th>점</th><th>병렬</th><th>총 시간</th><th>점당 평균</th><th>CPU 시간</th><th>실험 키</th></tr>';
+ rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${(r.request_mode||'').replace('paper','snapshot')}</td><td>${r.workload||''}</td><td>${r.axes.map(a=>a[0]+'×'+a[1]).join(', ')||'–'}</td><td>${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${r.final?'':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
+ $('stTbl').innerHTML=h+'</table>';$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>loadRecord(tr.dataset.d,tr.dataset.i));}
+async function loadRecord(dev,id,re){clearTimeout(recTimer);if(!re){clearInterval(timer);XSUB_EDIT=false;}const r=await (await fetch(`/api/store/record?device=${encodeURIComponent(dev)}&id=${encodeURIComponent(id)}`)).json();if(r.error)return;
+ CUR={id:r.id,axes:r.axes,spec:r.spec,points:r.points,started:r.started,finished:r.finished||r.started,dir:`저장소 ${dev}`,device:dev};if(!re)SEL=null;
+ if(!r.final)recTimer=setTimeout(()=>{if(CUR&&CUR.id===id&&CUR.device===dev&&String(CUR.dir).startsWith('저장소'))loadRecord(dev,id,1);},3000);
+ $('pstat').textContent=`${dev} · ${r.id} · ${r.machine.cpu} · 병렬 ${r.workers} · 총 ${hms(r.wall_s)} · 엔진 ServeLoop ${r.engines.serveloop} / HBFSim ${r.engines.hbfsim} / 앱 ${r.engines.app}`;
+ $('title').textContent=`저장소 기록: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re)xSubAuto();draw();table();}
+async function stop(){if(CUR)await fetch('/api/cancel',{method:'POST',body:JSON.stringify({id:CUR.id})});}
+function load(id){clearInterval(timer);clearTimeout(recTimer);SEL=null;XSUB_EDIT=false;poll(id).then(xSubAuto);timer=setInterval(()=>poll(id),2000);}
+async function poll(id){
+ const s=await (await fetch('/api/sweep?id='+id)).json();if(s.error)return;CUR=s;
+ const n=s.points.length,c=k=>s.points.filter(p=>p.status===k).length,done=c('done'),fail=c('failed')+c('invalid'),run=c('running');
+ $('prog').style.width=(100*(done+fail+c('cancelled'))/n)+'%';
+ const el=((s.finished||Date.now()/1000)-s.started)|0;
+ $('pstat').textContent=`${s.id} · 완료 ${done}/${n} · 실행 중 ${run} · 실패 ${fail} · 경과 ${el}s`+(s.finished?' · 종료':'');
+ $('title').textContent=`결과: ${s.spec.model.replace('.json','')} · ${s.spec.basic_label||s.spec.policy||s.spec.placement}${s.spec.request_mode!=='simple'?' · '+(META.workloads[s.spec.workload]||{}).label+' · '+(META.request_modes[s.spec.request_mode]||s.spec.request_mode||'').split(' ')[0]:''}`;
+ $('go').disabled=!s.finished&&!!run;$('stop').disabled=!!s.finished;$('csv').disabled=false;if(s.finished)ovLoad();
+ if(s.finished)clearInterval(timer);draw();table();
+}
+const lab=k=>META.params[k].label+' ['+META.params[k].unit+']';
+function pickedMetrics(){return [...$('mlist').querySelectorAll('input:checked')].map(c=>c.value);}
+function draw(){
+ const box=$('charts');box.innerHTML='';if(!CUR)return;
+ const single=CUR.axes.length===0;$('cards').style.display=single?'grid':'none';$('mpick').style.display=single?'none':'';
+ if(single){const p=CUR.points[0],m=p.metrics;$('cards').innerHTML=m?META.metrics.filter(([k])=>k!=='hbm_accesses_ftl_map').map(([k,l])=>`<div><span>${l}</span><b>${fmt(m[k])}</b></div>`).join(''):`<div><span>상태</span><b>${p.status}</b></div>`;SEL=0;return;}
+ const ms=pickedMetrics();if(!ms.length){box.innerHTML='<div class="stat" style="margin:20px 0">"그래프 결과값"에서 그릴 값을 고르세요.</div>';return;}
+ const ml=Object.fromEntries(META.metrics),cols=Math.min(+$('cols').value||1,ms.length);
+ box.style.display='grid';box.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`;box.style.columnGap='14px';
+ ms.forEach(mk=>{const wrap=document.createElement('div');wrap.className='gwrap';wrap.style.marginTop='10px';wrap.style.minWidth='0';
+  wrap.innerHTML=`<button type="button" class="gclose" title="이 그래프 닫기 (그래프 결과값에서 체크 해제)" aria-label="그래프 닫기">×</button><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding-right:26px"><b style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ml[mk].trim()}</b><a href="/api/plot.svg?${curQ()}&metric=${mk}" download="hbfsweep_${CUR.id}_${mk}.svg" style="font-size:12px;color:var(--acc);white-space:nowrap">SVG 저장</a></div>`;
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','chart');svg.style.width='100%';svg.style.height=cols>2?'260px':ms.length>1?'300px':'420px';wrap.appendChild(svg);box.appendChild(wrap);
+  wrap.querySelector('.gclose').onclick=()=>{const c=[...$('mlist').querySelectorAll('input')].find(x=>x.value===mk);if(c){c.checked=false;c.dispatchEvent(new Event('change'));}};
+  drawOne(svg,mk,ml[mk].trim());});
+}
+function drawOne(svg,mk,ml){
+ const W=svg.clientWidth,H=svg.clientHeight,L=70,R=110,T=20,B=48,pw=W-L-R,ph=H-T-B;
+ const ns='http://www.w3.org/2000/svg',el=(t,a,txt)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;svg.appendChild(e);return e;};
+ const val=p=>p.metrics?p.metrics[mk]:null;
+ if(CUR.axes.length===1){
+  const xs=CUR.axes[0].values,pts=CUR.points.map(p=>({x:p.coord[0],y:val(p),p})).filter(d=>d.y!=null);
+  const x0=Math.min(...xs),x1=Math.max(...xs);let y0=Math.min(0,...pts.map(d=>d.y)),y1=Math.max(...pts.map(d=>d.y),1e-12);
+  const sx=v=>L+(x1===x0?pw/2:(v-x0)/(x1-x0)*pw),sy=v=>T+ph-(v-y0)/(y1-y0||1)*ph;
+  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4;el('line',{x1:L,x2:L+pw,y1:sy(v),y2:sy(v),stroke:'#e6e9ef'});el('text',{x:L-6,y:sy(v)+4,'text-anchor':'end','font-size':11,fill:'#5d6677'},fmt(v));}
+  xs.forEach(v=>el('text',{x:sx(v),y:T+ph+16,'text-anchor':'middle','font-size':11,fill:'#5d6677'},fmt(v)));
+  el('line',{x1:L,x2:L+pw,y1:T+ph,y2:T+ph,stroke:'#9aa3b2'});
+  el('text',{x:L+pw/2,y:H-8,'text-anchor':'middle','font-size':12,fill:'#1d2330'},lab(CUR.axes[0].param));
+  el('text',{x:14,y:T+ph/2,'text-anchor':'middle','font-size':12,fill:'#1d2330',transform:`rotate(-90 14 ${T+ph/2})`},ml);
+  if(pts.length)el('polyline',{points:pts.map(d=>sx(d.x)+','+sy(d.y)).join(' '),fill:'none',stroke:'#2f5fb3','stroke-width':2});
+  pts.forEach(d=>{const c=el('circle',{cx:sx(d.x),cy:sy(d.y),r:5,fill:'#2f5fb3',stroke:'#fff','stroke-width':2});hover(c,`${fmt(d.x)} → ${fmt(d.y)}`,d.p);});
+ }else if(CUR.spec.chart==='lines'){
+  // 기본 실행 2차원: 가로축 = 주 변수, 색별 선 = 부 변수 값, 오른쪽에 선 끝 이름표
+  const xs=CUR.axes[0].values,zs=CUR.axes[1].values,u=META.params[CUR.axes[1].param].unit;
+  const all=CUR.points.map(val).filter(v=>v!=null);const x0=Math.min(...xs),x1=Math.max(...xs);
+  let y0=Math.min(0,...all),y1=Math.max(...all,1e-12);
+  const R2=150,pw2=W-L-R2;const sx=v=>L+(x1===x0?pw2/2:(v-x0)/(x1-x0)*pw2),sy=v=>T+12+(ph-12)-(v-y0)/(y1-y0||1)*(ph-12);
+  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4;el('line',{x1:L,x2:L+pw2,y1:sy(v),y2:sy(v),stroke:'#e6e9ef'});el('text',{x:L-6,y:sy(v)+4,'text-anchor':'end','font-size':11,fill:'#5d6677'},fmt(v));}
+  xs.forEach(v=>el('text',{x:sx(v),y:T+ph+16,'text-anchor':'middle','font-size':11,fill:'#5d6677'},fmt(v)));
+  el('line',{x1:L,x2:L+pw2,y1:T+ph,y2:T+ph,stroke:'#9aa3b2'});
+  el('text',{x:L+pw2/2,y:H-8,'text-anchor':'middle','font-size':12,fill:'#1d2330'},lab(CUR.axes[0].param));
+  el('text',{x:14,y:T+ph/2,'text-anchor':'middle','font-size':12,fill:'#1d2330',transform:`rotate(-90 14 ${T+ph/2})`},ml);
+  el('text',{x:L+pw2+14,y:T+4,'font-size':11,'font-weight':600,fill:'#1d2330'},lab(CUR.axes[1].param));
+  const fz=v=>(Math.abs(v)>=1e5||(v!==0&&Math.abs(v)<1e-3))?fmt(v):String(+v.toPrecision(6)).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  const C=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2'];
+  const mk2=(k,x,y,c)=>{const s=k%4;return s===0?el('circle',{cx:x,cy:y,r:4.5,fill:c,stroke:'#fff','stroke-width':1.8}):s===1?el('rect',{x:x-4.5,y:y-4.5,width:9,height:9,fill:c,stroke:'#fff','stroke-width':1.8}):
+    el('polygon',{points:s===2?`${x},${y-5.5} ${x-5.5},${y+4.5} ${x+5.5},${y+4.5}`:`${x},${y-5.5} ${x+5.5},${y} ${x},${y+5.5} ${x-5.5},${y}`,fill:c,stroke:'#fff','stroke-width':1.8});};
+  const ends=[];
+  zs.forEach((z,k)=>{const c=C[k%7],d=CUR.points.filter(p=>p.coord[1]===z&&val(p)!=null).map(p=>({x:p.coord[0],y:val(p),p})).sort((a,b)=>a.x-b.x);
+   if(d.length>1)el('polyline',{points:d.map(e=>sx(e.x)+','+sy(e.y)).join(' '),fill:'none',stroke:c,'stroke-width':2});
+   d.forEach(e=>hover(mk2(k,sx(e.x),sy(e.y),c),`${lab(CUR.axes[0].param)} ${fmt(e.x)}, ${META.params[CUR.axes[1].param].label} ${fmt(z)} → ${fmt(e.y)}`,e.p));
+   if(d.length)ends.push({y:sy(d[d.length-1].y),x:sx(d[d.length-1].x),k,name:`${fz(z)} ${u}`});});
+  ends.sort((a,b)=>a.y-b.y);let prev=-1e9;ends.forEach(e=>{e.ly=Math.max(e.y,prev+15);prev=e.ly;});
+  ends.forEach(e=>{const c=C[e.k%7];el('line',{x1:e.x+7,y1:e.y,x2:L+pw2+14,y2:e.ly,stroke:c,'stroke-width':1});mk2(e.k,L+pw2+22,e.ly,c);
+   el('text',{x:L+pw2+32,y:e.ly+4,'font-size':11,fill:'#1d2330'},e.name);});
+ }else{
+  const xs=CUR.axes[0].values,ys=CUR.axes[1].values,cw=pw/xs.length,ch=ph/ys.length;
+  const vs=CUR.points.map(val).filter(v=>v!=null),lo=Math.min(...vs),hi=Math.max(...vs);
+  const col=v=>{const t=hi>lo?(v-lo)/(hi-lo):.5;const a=[234,241,251],b=[22,58,128];return `rgb(${a.map((c,i)=>Math.round(c+(b[i]-c)*t)).join(',')})`;};
+  CUR.points.forEach(p=>{const i=xs.indexOf(p.coord[0]),j=ys.indexOf(p.coord[1]),v=val(p);
+   const r=el('rect',{x:L+i*cw+1,y:T+(ys.length-1-j)*ch+1,width:cw-2,height:ch-2,fill:v==null?(p.status==='failed'||p.status==='invalid'?'#f3d6d6':'#eef0f3'):col(v),rx:2});
+   if(v!=null&&cw>46&&ch>18){const hi2=hi>lo&&(v-lo)/(hi-lo)>.55;el('text',{x:L+i*cw+cw/2,y:T+(ys.length-1-j)*ch+ch/2+4,'text-anchor':'middle','font-size':11,fill:hi2?'#fff':'#1d2330','pointer-events':'none'},fmt(v));}
+   hover(r,`${fmt(p.coord[0])}, ${fmt(p.coord[1])} → ${v==null?p.status:fmt(v)}`,p);});
+  xs.forEach((v,i)=>el('text',{x:L+i*cw+cw/2,y:T+ph+16,'text-anchor':'middle','font-size':11,fill:'#5d6677'},fmt(v)));
+  ys.forEach((v,j)=>el('text',{x:L-6,y:T+(ys.length-1-j)*ch+ch/2+4,'text-anchor':'end','font-size':11,fill:'#5d6677'},fmt(v)));
+  el('text',{x:L+pw/2,y:H-8,'text-anchor':'middle','font-size':12,fill:'#1d2330'},lab(CUR.axes[0].param));
+  el('text',{x:14,y:T+ph/2,'text-anchor':'middle','font-size':12,fill:'#1d2330',transform:`rotate(-90 14 ${T+ph/2})`},lab(CUR.axes[1].param));
+  if(vs.length){for(let k=0;k<20;k++)el('rect',{x:L+pw+24,y:T+ph-(k+1)*ph/20,width:14,height:ph/20+.5,fill:col(lo+(hi-lo)*k/19)});
+   el('text',{x:L+pw+42,y:T+10,'font-size':11,fill:'#5d6677'},fmt(hi));el('text',{x:L+pw+42,y:T+ph,'font-size':11,fill:'#5d6677'},fmt(lo));
+   el('text',{x:L+pw+24,y:T+ph+16,'font-size':11,fill:'#5d6677'},ml.slice(0,14));}
+ }
+}
+function hover(node,txt,p){const tip=$('tip');node.addEventListener('mousemove',e=>{tip.style.display='block';tip.style.left=e.clientX+12+'px';tip.style.top=e.clientY+12+'px';tip.textContent=txt;});
+ node.addEventListener('mouseleave',()=>tip.style.display='none');node.addEventListener('click',()=>{SEL=p.i;table();detail();});node.style.cursor='pointer';}
+function table(){
+ if(!CUR.axes.length){$('tbl').innerHTML='';SEL=0;detail();return;}
+ const ax=CUR.axes.map(a=>a.param),cols=['ttft_ms','tpot_decode_ms','tpot_ms','hbm_accesses','hbf_accesses','hbf_page_programs','hbf_avg_writes_per_page','hbf_block_erases','erase_mean','erase_std','erase_max','total_power_w','hbf_dyn_power_w','hbm_dyn_power_w'];
+ const ml=Object.fromEntries(META.metrics);
+ let h=`<table><tr><th>#</th>${ax.map(k=>`<th>${META.params[k].label}</th>`).join('')}<th>상태</th>${cols.map(k=>`<th>${ml[k].replace(/[└ ]+/,'')}</th>`).join('')}<th>초</th><th>CPU 초</th></tr>`;
+ CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fmt(v)}</td>`).join('')}<td class="st-${p.status}">${p.status}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
+ $('tbl').innerHTML=h+'</table>';$('tbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>{SEL=+tr.dataset.i;table();detail();});detail();
+}
+function detail(){
+ const d=$('detail');if(SEL==null||!CUR){d.innerHTML='';return;}const p=CUR.points[SEL],m=p.metrics;
+ let h=CUR.axes.length?`<b>점 #${p.i}</b> · `+Object.entries(p.params).map(([k,v])=>`${META.params[k].label} ${fmt(v)}`).join(' · '):`<b>${CUR.spec.basic_label||''}</b> · 시스템 ${CUR.spec.system||''} · 배치 ${CUR.spec.policy||CUR.spec.placement} · ${p.sec??''}초`;
+ if(p.placement)h+=`<br>HBM 배치: 가중치 HBM ${fmt(p.placement.weights_hbm/2**30)} GiB / HBF ${fmt(p.placement.weights_hbf/2**30)} GiB · KV용 HBM ${fmt(p.placement.kv_pool_hbm/2**30)} GiB`;
+ if(p.actual)h+=`<br>실제 HBF 용량 ${fmt(p.actual.hbf_capacity_gib_actual)} GiB · 채널 ${p.actual.hbf_channels} × 채널당 die ${p.actual.hbf_dies_per_channel} · 블록 ${p.actual.hbf_total_blocks.toLocaleString()}개 · 폴더 ${CUR.dir}/p${String(p.i).padStart(3,'0')}`;
+ if(p.error)h+=`<pre>${p.error.replace(/</g,'&lt;')}</pre>`;
+ if(m){const hist=Object.entries(m.erase_hist||{}).map(([k,v])=>[+k,v]).sort((a,b)=>a[0]-b[0]);
+  h+=`<br>HBM 접근 ${fmt(m.hbm_accesses)} (FTL 매핑 조회 ${fmt(m.hbm_accesses_ftl_map)}) · HBF 읽기 ${fmt(m.hbf_page_reads)} / 쓰기 ${fmt(m.hbf_page_programs)} / 지우기 ${fmt(m.hbf_block_erases)} · WAF ${fmt(m.waf)}<br>실행 구간 ${fmt(m.duration_s)} s · HBF 동적 ${fmt(m.hbf_energy_j)} J (${fmt(m.hbf_dyn_power_w)} W) · HBM 동적 ${fmt(m.hbm_energy_j)} J (${fmt(m.hbm_dyn_power_w)} W) · 정적 ${fmt(m.static_power_w)} W (cfg 가정) · 합계 ${fmt(m.total_power_w)} W · 토큰당 ${fmt(m.energy_per_token_mj)} mJ`;
+  if(m.plane_read_max!=null){const pq=`${curQ()}&p=p${String(p.i).padStart(3,'0')}`,n=v=>v==null?'–':Math.round(v).toLocaleString(),a=v=>v==null?'–':(+v).toLocaleString(undefined,{maximumFractionDigits:1});
+   h+=`<h3>plane·블록별 횟수 (plane ${n(m.planes)}개)</h3>plane당 읽기 최대 ${n(m.plane_read_max)} / 평균 ${a(m.plane_read_mean)} 페이지 · 쓰기 최대 ${n(m.plane_prog_max)} / 평균 ${a(m.plane_prog_mean)} 페이지 · 지우기 최대 ${n(m.plane_erase_max)} 블록`+(m.blocks_erased!=null?`<br>이번 실행에서 지워진 블록 ${n(m.blocks_erased)}개 · 블록당 최대 ${n(m.block_erase_max_run)}회`:'')+(m.page_read_max!=null?`<br>읽힌 페이지 ${n(m.page_read_pages)}개 · 페이지당 읽기 최대 ${n(m.page_read_max)} / 평균 ${a(m.page_read_mean)}회 · 페이지당 쓰기 최대 ${n(m.page_prog_max)}회 · 블록당 쓰기 최대 ${n(m.block_prog_max)} 페이지`:'')+`<br><a href="/api/pointfile?${pq}&f=plane_counts.csv">plane_counts.csv</a> · <a href="/api/pointfile?${pq}&f=block_erase.csv">block_erase.csv</a>`+(m.page_read_max!=null?` · `+['block_counts.csv','page_reads.csv','page_programs.csv','page_read_hist.csv'].map(f=>`<a href="/api/pointfile?${pq}&f=${f}">${f}</a>`).join(' · '):` <span class="stat">(페이지별·블록별 쓰기 횟수는 "페이지별 횟수까지"를 켜면 나옴)</span>`)+`<br><a href="/api/counts.zip?${pq}"><b>읽기·쓰기·지우기 횟수 파일 모두 받기 (ZIP)</b></a>`+(CUR.points.length>1?` · <a href="/api/counts.zip?${curQ()}">모든 점 (ZIP)</a>`:'');}
+  if(m.counts_error)h+=`<pre>횟수 기록 실패: ${m.counts_error.replace(/</g,'&lt;')}</pre>`;
+  if(hist.length){const mx=Math.max(...hist.map(x=>x[1]));h+=`<h3>블록별 지우기 횟수 분포</h3><svg width="100%" height="${hist.length*16+6}">`+hist.map(([k,v],i)=>`<text x="0" y="${i*16+12}" font-size="11" fill="#5d6677">${k}회</text><rect x="44" y="${i*16+2}" height="12" width="${Math.max(1,v/mx*60)}%" fill="#2f5fb3" rx="2"/>`).join('')+`</svg><div class="stat">`+hist.map(([k,v])=>`${k}회: ${v.toLocaleString()}블록`).join(' · ')+`</div>`;}
+ }
+ d.innerHTML=h;
+}
+let OVREC=[],OVSVG=null;
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+async function ovLoad(){const j=await (await fetch('/api/store')).json();OVREC=j.records.filter(r=>r.final&&r.x_param&&(r.counts||{}).done>0);
+ const xs=[...new Set(OVREC.map(r=>r.x_param))],cx=$('ovX').value;$('ovX').innerHTML=xs.map(x=>`<option value="${x}">${META.params[x]?META.params[x].label+' ['+META.params[x].unit+']':x}</option>`).join('');if(xs.includes(cx))$('ovX').value=cx;
+ const ds=[...new Set(OVREC.map(r=>r.device))],cd=$('ovDev').value;$('ovDev').innerHTML='<option value="">전체</option>'+ds.map(d=>`<option>${d}</option>`).join('');$('ovDev').value=ds.includes(cd)?cd:'';ovRender();}
+function ovRender(){const x=$('ovX').value,dv=$('ovDev').value,rs=OVREC.filter(r=>r.x_param===x&&(!dv||r.device===dv));
+ if(!rs.length){$('ovList').innerHTML='<div class="stat" style="padding:10px">합칠 1차원 스윕 결과가 아직 없습니다.</div>';return;}
+ let h='<table><tr><th></th><th style="text-align:left">이름 (그래프 이름표)</th><th>점</th><th>기기</th><th>시작</th></tr>';
+ rs.forEach(r=>{h+=`<tr data-d="${r.device}" data-i="${r.id}"><td><input type="checkbox" class="ovc" style="width:auto"></td><td style="text-align:left"><input class="ovn" value="${(r.name||'').replace(/"/g,'&quot;')}" style="width:100%;font-size:12px;padding:2px 4px"></td><td>${(r.counts||{}).done}</td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td></tr>`;});
+ $('ovList').innerHTML=h+'</table>';
+ $('ovList').querySelectorAll('.ovc').forEach(c=>c.onchange=()=>{const n=$('ovList').querySelectorAll('.ovc:checked').length;if(n>7){c.checked=false;$('ovMsg').textContent='한 그래프에 최대 7개까지 합칠 수 있습니다.';}else $('ovMsg').textContent='';});}
+async function ovDraw(){const rows=[...$('ovList').querySelectorAll('tr[data-i]')].filter(tr=>tr.querySelector('.ovc').checked);
+ if(!rows.length){$('ovMsg').textContent='합칠 스윕을 하나 이상 고르세요.';return;}
+ const recs=rows.map(tr=>tr.dataset.d+':'+tr.dataset.i).join(','),names=JSON.stringify(rows.map(tr=>tr.querySelector('.ovn').value));
+ const r=await fetch(`/api/plot_overlay.svg?recs=${encodeURIComponent(recs)}&metric=${$('ovM').value}&names=${encodeURIComponent(names)}`);const t=await r.text();
+ if(!r.ok){let e=t;try{e=JSON.parse(t).error;}catch(_){}$('ovMsg').textContent=e;return;}
+ OVSVG=t;$('ovChart').innerHTML=t;$('ovMsg').textContent='';$('ovSvg').disabled=false;$('ovPng').disabled=false;$('ovFolder').disabled=false;}
+function ovPng(){if(!OVSVG)return;const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=img.width*2;c.height=img.height*2;const g=c.getContext('2d');g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>dl(b,`hbfsweep_overlay_${$('ovM').value}.png`),'image/png');};
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(OVSVG);}
+// ---- 0.6.3 내보내기: 고른 형식으로 지정 폴더(앱이 도는 컴퓨터)에 저장하거나 브라우저로 받기 ----
+const curQ=()=>`id=${encodeURIComponent(CUR.id)}`+(CUR.device?`&device=${encodeURIComponent(CUR.device)}`:'');
+const XF=['svg','png','pdf','csv','json','origin','raw'];let XSUB_EDIT=false;
+function xPrefs(save){const ids=['xscale','xwhich','cols'],cks=XF.map(f=>'xf_'+f).concat(['xsep','xgrid']);
+ try{if(save){localStorage.setItem('hbfsweep_export',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$(i).value]).concat(cks.map(i=>[i,$(i).checked])))));return;}
+  const p=JSON.parse(localStorage.getItem('hbfsweep_export')||'null');
+  if(p){ids.forEach(i=>{if(p[i]!=null)$(i).value=p[i];});cks.forEach(i=>{if(p[i]!=null)$(i).checked=p[i];});}
+  else{['xf_svg','xf_png','xf_csv','xsep'].forEach(i=>$(i).checked=true);$('xscale').value='2';}}catch(e){}}
+function xSubAuto(){if(XSUB_EDIT||!CUR)return;const d=new Date(),z=n=>String(n).padStart(2,'0');
+ $('xsub').value=`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${CUR.device?CUR.device+'_':''}${CUR.id}`;}
+async function xInit(){xPrefs(false);
+ try{const j=await (await fetch('/api/export/settings')).json();$('xdir').value=j.dir;$('xdev').textContent=j.device;}catch(e){}
+ [...XF.map(f=>'xf_'+f),'xscale','xwhich','xsep','xgrid'].forEach(i=>$(i).onchange=()=>xPrefs(true));
+ $('cols').onchange=()=>{xPrefs(true);draw();};$('xsub').oninput=()=>{XSUB_EDIT=true;};
+ $('xdirSave').onclick=async()=>{const j=await (await fetch('/api/export/settings',{method:'POST',body:JSON.stringify({dir:$('xdir').value})})).json();
+  $('xmsg').textContent=j.error||`기본 저장 폴더: ${j.dir}`;if(j.dir)$('xdir').value=j.dir;};
+ $('xgo').onclick=()=>xRun('folder');$('xdl').onclick=()=>xRun('browser');$('ovFolder').onclick=ovFolder;}
+function svgSize(t){const m=t.match(/<svg[^>]*\bwidth="([\d.]+)"[^>]*\bheight="([\d.]+)"/);return m?[+m[1],+m[2]]:[900,420];}
+function raster(svgText,scale,type){return new Promise((ok,bad)=>{const [w,h]=svgSize(svgText),img=new Image();
+ img.onload=()=>{const c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(scale,scale);g.drawImage(img,0,0,w,h);
+  ok({b64:c.toDataURL(type,0.92).split(',')[1],w,h});};img.onerror=()=>bad(new Error('그래프를 그림으로 바꾸지 못함'));
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgText);});}
+async function chartFiles(svgText,stem,meta,fmts,scale){const out=[];
+ if(fmts.includes('svg'))out.push({name:stem+'.svg',text:svgText,meta});
+ if(fmts.includes('png')){const r=await raster(svgText,scale,'image/png');out.push({name:stem+'.png',b64:r.b64,meta});}
+ if(fmts.includes('pdf')){const r=await raster(svgText,scale,'image/jpeg');out.push({name:stem+'.pdf',jpeg_b64:r.b64,page_w_pt:r.w*0.75,page_h_pt:r.h*0.75,meta});}
+ return out;}
+function xMetrics(){const has=k=>CUR.points.some(p=>p.metrics&&typeof p.metrics[k]==='number'&&isFinite(p.metrics[k]));
+ return ($('xwhich').value==='all'?META.metrics.map(([k])=>k):pickedMetrics()).filter(has);}
+async function xBuild(){const fmts=XF.filter(f=>$('xf_'+f).checked&&f!=='raw');if(!fmts.length)return [];
+ const scale=+$('xscale').value||2,files=[],q=curQ(),base={sweep:CUR.id,device:CUR.device||META.device},gf=fmts.filter(f=>['svg','png','pdf'].includes(f));
+ const graphs=CUR.axes.length>0&&gf.length;let ms=[];
+ if(graphs){ms=xMetrics();if(!ms.length)throw new Error('그릴 결과값이 없습니다 ("그래프 결과값"에서 고르거나 "모든 결과값")');
+  if($('xsep').checked)for(const mk of ms){$('xmsg').textContent=`그래프 만드는 중 ${mk} …`;const r=await fetch(`/api/plot.svg?${q}&metric=${mk}`);if(!r.ok)throw new Error((await r.json()).error);
+   files.push(...await chartFiles(await r.text(),`${CUR.id}_${mk}`,{...base,metric:mk,kind:'chart'},gf,scale));}
+  if($('xgrid').checked){const cols=Math.min(+$('cols').value||1,ms.length),r=await fetch(`/api/plot_grid.svg?${q}&metrics=${ms.join(',')}&cols=${cols}`);if(!r.ok)throw new Error((await r.json()).error);
+   files.push(...await chartFiles(await r.text(),`${CUR.id}_합본_${ms.length}개_${cols}열`,{...base,metric:ms.join(','),kind:'grid'},gf,scale));}
+  if(!$('xsep').checked&&!$('xgrid').checked)throw new Error('"그래프마다 따로"나 "한 장"을 고르세요');}
+ if(fmts.includes('csv'))files.push({name:`${CUR.id}.csv`,text:await (await fetch('/api/csv?'+q)).text(),meta:{...base,kind:'csv'}});
+ if(fmts.includes('json'))files.push({name:`${CUR.id}_state.json`,text:JSON.stringify(CUR,null,1),meta:{...base,kind:'state'}});
+ if(fmts.includes('origin')){const om=xMetrics();if(!om.length)throw new Error('Origin으로 낼 결과값이 없습니다');files.push({name:`${CUR.id}_origin.txt`,text:await (await fetch(`/api/origin.txt?${q}&metrics=${om.join(',')}`)).text(),meta:{...base,metric:om.join(','),kind:'origin'}});}
+ if(!files.length)throw new Error(CUR.axes.length?'저장할 것이 없습니다':'단일 실행은 그래프가 없어 CSV·JSON만 저장됩니다');
+ return files;}
+async function xRun(how){if(!CUR){$('xmsg').textContent='먼저 결과를 여세요';return;}
+ $('xgo').disabled=$('xdl').disabled=true;
+ try{const raw=$('xf_raw').checked;if(!raw&&!XF.some(f=>$('xf_'+f).checked))throw new Error('형식을 하나 이상 고르세요');
+  const files=await xBuild();let rawMsg='';
+  if(raw){$('xmsg').textContent='원본 파일 모으는 중 …';
+   if(how==='folder'){const j=await (await fetch('/api/export_raw',{method:'POST',body:JSON.stringify({id:CUR.id,device:CUR.device||'',dir:$('xdir').value,sub:$('xsub').value.trim()})})).json();if(j.error)throw new Error('RAW: '+j.error);rawMsg=`\nRAW ${j.files}개 → ${j.dir}`;}
+   else{const r=await fetch('/api/raw.zip?'+curQ());if(!r.ok)throw new Error('RAW: '+(await r.json()).error);dl(await r.blob(),`hbfsweep_${CUR.id}_raw.zip`);rawMsg='\nRAW zip 받음';}}
+  if(!files.length){$('xmsg').textContent=rawMsg.trim();return;}
+  if(how==='folder'){$('xmsg').textContent=`저장 중 ${files.length}개 …`;
+   const j=await (await fetch('/api/export',{method:'POST',body:JSON.stringify({dir:$('xdir').value,sub:$('xsub').value.trim(),files,note:$('title').textContent})})).json();
+   $('xmsg').textContent=j.error?'저장 실패: '+j.error:`${j.written.length}개 저장 → ${j.dir}\n`+j.written.map(w=>'· '+w.path.split(/[\\/]/).pop()).join('\n')+rawMsg;}
+  else{for(const f of files)dl(await xBlob(f),'hbfsweep_'+f.name);$('xmsg').textContent=`${files.length}개를 브라우저 다운로드로 보냄`+rawMsg;}}
+ catch(e){$('xmsg').textContent=e.message;}finally{$('xgo').disabled=$('xdl').disabled=false;}}
+async function xBlob(f){const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ if(f.text!=null)return new Blob([f.text],{type:f.name.endsWith('.svg')?'image/svg+xml':f.name.endsWith('.csv')?'text/csv':f.name.endsWith('.txt')?'text/plain':'application/json'});
+ if(f.b64)return new Blob([b64(f.b64)],{type:'image/png'});
+ return await (await fetch('/api/pdf',{method:'POST',body:JSON.stringify(f)})).blob();}
+async function ovFolder(){if(!OVSVG)return;const fmts=['svg','png','pdf'].filter(f=>$('xf_'+f).checked);
+ if(!fmts.length){$('ovMsg').textContent='내보내기에서 SVG/PNG/PDF 중 하나를 고르세요';return;}
+ try{const d=new Date(),z=n=>String(n).padStart(2,'0'),stem=`overlay_${$('ovX').value}_${$('ovM').value}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+  const files=await chartFiles(OVSVG,stem,{kind:'overlay',metric:$('ovM').value},fmts,+$('xscale').value||2);
+  const sub=`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_합친그래프`;
+  const j=await (await fetch('/api/export',{method:'POST',body:JSON.stringify({dir:$('xdir').value,sub,files,note:'그래프 합치기'})})).json();
+  $('ovMsg').textContent=j.error?'저장 실패: '+j.error:`${j.written.length}개 저장 → ${j.dir}`;}catch(e){$('ovMsg').textContent=e.message;}}
+window.onresize=draw;init().then(xInit);
+</script></body></html>

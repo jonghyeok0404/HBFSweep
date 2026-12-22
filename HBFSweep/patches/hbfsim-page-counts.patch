@@ -1,0 +1,113 @@
+diff --git a/src/host/hbf_controller.cpp b/src/host/hbf_controller.cpp
+index 50270ea..ea4d525 100644
+--- a/src/host/hbf_controller.cpp
++++ b/src/host/hbf_controller.cpp
+@@ -3,6 +3,7 @@
+ #include <algorithm>
+ #include <bit>
+ #include <cmath>
++#include <cstdlib>
+ #include <limits>
+ #include <list>
+ #include <sstream>
+@@ -1192,6 +1193,10 @@ HbfController::HbfController(HbfConfig config, AddressHeatmap* address_heatmap)
+         stats_.local_mapping_reserved_bytes = reserved_pages * page * config_.device.stacks;
+     }
+     blocks_.resize(static_cast<std::size_t>(total_blocks));
++    if (const char* path = std::getenv("HBFSIM_PAGE_COUNTS"); path != nullptr && *path != '\0') {
++        page_counts_path_ = path;
++        page_count_slot_.assign(blocks_.size(), 0);
++    }
+     const auto channel_blocks = total_blocks / total_channels;
+     if (channel_blocks % config_.host.zone_size_blocks != 0) {
+         throw std::runtime_error("HBF equal zones must divide each channel in whole NAND blocks");
+@@ -9905,6 +9910,7 @@ double HbfController::schedule_read_group_page(
+     ++lane.read_count;
+     record_plane_media_busy(plane, sense.start_ns, sense.start_ns + d.t_read_page_ns);
+     ++plane.read_count;
++    if (!page_count_slot_.empty()) count_page_access(ppn, false);
+     b.scheduler_queue_wait_ns += staged.wait_ns;
+     b.page_buffer_ns += group.buffer_ns;
+     buffer.busy_ns += group.buffer_ns;
+@@ -10077,6 +10083,7 @@ double HbfController::schedule_read_page(
+     }
+     subarray.busy_ns += config_.device.t_read_page_ns;
+     subarray.read_count++;
++    if (!page_count_slot_.empty()) count_page_access(ppn, false);
+ 
+     breakdown.scheduler_queue_wait_ns += lane_transfer.wait_ns;
+     breakdown.media_lane_transfer_ns += lane_ns;
+@@ -10455,6 +10462,7 @@ double HbfController::schedule_buffered_program_page(
+     record_full_plane_window(plane, media_start, program_done);
+     record_plane_media_busy(plane, media_start, program_done);
+     plane.program_count++;
++    if (!page_count_slot_.empty()) count_page_access(ppn, true);
+     block.issued_media_ready_ns = std::max(
+         block.issued_media_ready_ns, program_done);
+     if (address_heatmap_ != nullptr) {
+diff --git a/src/host/hbf_controller.hpp b/src/host/hbf_controller.hpp
+index a79cde5..4eb338f 100644
+--- a/src/host/hbf_controller.hpp
++++ b/src/host/hbf_controller.hpp
+@@ -1734,6 +1734,15 @@ private:
+     mutable std::vector<GcStackHeadroomCache> gc_headroom_by_stack_;
+     std::vector<LogicDieState> logic_dies_;
+     std::vector<BlockState> blocks_;
++    // Page-count build: per-page media read/program counts for this run, active
++    // only when HBFSIM_PAGE_COUNTS names an output file. Blocks get a slot of
++    // 2 * pages_per_block counters (reads, then programs) on first access, so
++    // memory follows the touched blocks, not the whole device.
++    std::string page_counts_path_;
++    std::vector<std::uint32_t> page_count_slot_;   // per block, 0 = untouched
++    std::vector<std::uint32_t> page_count_pool_;
++    void count_page_access(std::uint64_t ppn, bool program);
++    void write_page_counts() const;
+     std::unordered_map<std::uint64_t, std::uint64_t> lpn_to_ppn_;
+     std::unordered_map<std::uint64_t, std::uint64_t> mapping_vpn_to_ppn_;
+     // Only live pages and pending programs need identity/epoch records.
+diff --git a/src/host/hbf_wear_snapshot.cpp b/src/host/hbf_wear_snapshot.cpp
+index 242dfd5..711802b 100644
+--- a/src/host/hbf_wear_snapshot.cpp
++++ b/src/host/hbf_wear_snapshot.cpp
+@@ -1,10 +1,41 @@
+ #include "host/hbf_controller.hpp"
+ 
++#include <fstream>
+ #include <iomanip>
++#include <stdexcept>
+ 
+ namespace hbfsim::host {
+ using namespace hbfsim::physical;
++void HbfController::count_page_access(std::uint64_t ppn, bool program) {
++    const std::uint64_t pages = config_.device.pages_per_block;
++    auto& slot = page_count_slot_[static_cast<std::size_t>(ppn / pages)];
++    if (slot == 0) {
++        page_count_pool_.resize(page_count_pool_.size() + 2 * pages, 0);
++        slot = static_cast<std::uint32_t>(page_count_pool_.size() / (2 * pages));
++    }
++    ++page_count_pool_[(slot - 1) * 2 * pages + (program ? pages : 0) + ppn % pages];
++}
++
++// Text header line, then native-endian uint32 records in block order:
++// block index, reads[pages_per_block], programs[pages_per_block].
++void HbfController::write_page_counts() const {
++    const std::size_t pages = config_.device.pages_per_block;
++    std::ofstream out(page_counts_path_, std::ios::binary | std::ios::trunc);
++    out << "hbfsim.page_counts.v1 " << pages << ' ' << blocks_.size() << ' '
++        << page_count_pool_.size() / (2 * pages) << '\n';
++    for (std::size_t b = 0; b < page_count_slot_.size(); ++b) {
++        if (page_count_slot_[b] == 0) continue;
++        const auto id = static_cast<std::uint32_t>(b);
++        out.write(reinterpret_cast<const char*>(&id), sizeof id);
++        out.write(reinterpret_cast<const char*>(
++                      page_count_pool_.data() + (page_count_slot_[b] - std::size_t{1}) * 2 * pages),
++            static_cast<std::streamsize>(2 * pages * sizeof(std::uint32_t)));
++    }
++    if (!out.flush()) throw std::runtime_error("cannot write HBFSIM_PAGE_COUNTS file: " + page_counts_path_);
++}
++
+ void HbfController::write_wear_snapshot_json(std::ostream& out) const {
++    if (!page_counts_path_.empty()) write_page_counts();
+     const auto channels = static_cast<std::uint64_t>(config_.device.stacks) * config_.device.channels_per_stack;
+     const auto blocks_per_channel = blocks_.size() / channels;
+     // At most 128 cells per channel; cells never cross a channel boundary.

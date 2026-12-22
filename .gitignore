@@ -1,0 +1,8 @@
+engines/
+runs/
+store/
+exports/
+.update/
+backup_*/
+__pycache__/
+.DS_Store

@@ -1,0 +1,21 @@
+{
+ "schema": "hbfsweep.releases/1",
+ "apps": {
+  "HBFSweep": {
+   "version": "0.8.1",
+   "date": "2026-12-22",
+   "history": [
+    {
+     "version": "0.8.1",
+     "date": "2026-12-22",
+     "notes": [
+      "대기열: 스윕을 여러 개 넣어 두면 하나씩 이어서 실행",
+      "앱 안에서 새 버전 확인과 업데이트 (결과는 그대로, 엔진과 앱 화면만 바뀜)",
+      "페이지별 Read/Program 횟수와 횟수 파일 받기",
+      "Windows 설치 자동화: winget 없이도 Python, Git, 컴파일러 설치"
+     ]
+    }
+   ]
+  }
+ }
+}

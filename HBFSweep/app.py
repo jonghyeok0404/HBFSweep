@@ -1,0 +1,1353 @@
+#!/usr/bin/env python3
+"""FlashLab HBFSim + ServeLoop 파라미터 스윕 앱 (원본 소스 무수정, 표준 라이브러리만 사용).
+
+실행:  python3 app.py [--port 8781] [--workers 4]
+브라우저: http://127.0.0.1:8781
+"""
+import argparse, plot, engine_mode, export, counts, jobqueue, updater, csv, hashlib, io, itertools, json, os, platform, re, signal, socket, shutil, subprocess, sys, tempfile, threading, time, uuid
+from concurrent.futures import ThreadPoolExecutor
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+SERVELOOP = Path(os.environ.get("HBFSWEEP_SERVELOOP", HERE / "engines/ServeLoop"))
+SIMULATOR = Path(os.environ.get("HBFSWEEP_SIMULATOR", HERE / "engines/HBFSim/build/hbfsim"))
+# 엔진 단독 모드: 같은 HBFSim 빌드의 참조 실행기(CMake 대상 hbfsim_reference)와 그 정책 cfg
+REFERENCE = Path(os.environ.get("HBFSWEEP_REFERENCE", SIMULATOR.parent / "hbfsim-reference"))
+# 0.7.11: 페이지별 횟수 집계용 엔진 = 같은 커밋의 사본 + patches/hbfsim-page-counts.patch. 원본 엔진은 고치지 않고, 이 옵션을 켠 실행만 사용
+COUNT_SIM = Path(os.environ.get("HBFSWEEP_COUNT_SIMULATOR", SIMULATOR.parent.parent.parent / "HBFSim-pagecount" / "build" / SIMULATOR.name))
+COUNT_REF = COUNT_SIM.parent / REFERENCE.name
+REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent / "configs/policies/reference/server-hbm128-hbf512.cfg"))
+BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
+RUNS = HERE / "runs"
+STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
+APP_VERSION = "0.8.1"
+APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
+GiB = 1 << 30
+
+# ---- 스윕 인자: 사용자 단위 -> cfg 키 ----------------------------------------------
+PARAMS = {   # 개발자 모드. 기본값 = FlashLab 논문 2H6F (HBM4 48 GiB·2.0 TB/s, HBF 512 GiB·Grade 2)
+    "hbm_stacks":        {"label": "HBM 스택 수", "unit": "개", "default": 2},
+    "hbm_cap_gib":       {"label": "HBM 용량 (스택당)", "unit": "GiB", "default": 48},
+    "hbm_bw_gbs":        {"label": "HBM 대역폭 (스택당)", "unit": "GB/s", "default": 2048},
+    "hbf_stacks":        {"label": "HBF 스택 수", "unit": "개", "default": 6},
+    "hbf_cap_gib":       {"label": "HBF 용량 (스택당)", "unit": "GiB", "default": 512},
+    "hbf_dies_per_stack": {"label": "HBF die 수 (스택당)", "unit": "개", "default": 16},
+    "hbf_die_bw_gbs":    {"label": "HBF 대역폭 (die당)", "unit": "GB/s", "default": 101.25},
+    "hbf_read_us":       {"label": "HBF 읽기 지연 tR", "unit": "µs", "default": 4},
+    "hbf_program_us":    {"label": "HBF 쓰기 지연 tPROG", "unit": "µs", "default": 75},
+    "hbf_erase_ms":      {"label": "HBF 지우기 지연 tBERS", "unit": "ms", "default": 2},
+    "hbf_read_pj_bit":   {"label": "HBF 읽기 에너지", "unit": "pJ/bit", "default": 8},
+    "hbf_program_pj_bit": {"label": "HBF 쓰기 에너지", "unit": "pJ/bit", "default": 150},
+    "hbf_erase_uj_block": {"label": "HBF 지우기 에너지", "unit": "µJ/블록", "default": 131},
+}
+# FlashLab 논문(RACS '26, arXiv 2610.23503) 4장 기본 설정: 스택 자리 8개, HBM4 48 GiB/스택, HBF 512 GiB/스택(Grade 2),
+# FTL 변환 페이지 캐시 = HBF 용량의 0.1 % (overlays/hbf/cached-l2p-1-over-1000.cfg)
+L2P = "overlays/hbf/cached-l2p-1-over-1000.cfg"
+BASIC_MODES = [
+    {"id": "1h7f", "label": "1 HBM + 7 HBF", "system": "2hbm-6hbf.cfg", "policy": "kv-first",
+     "overrides": {"hbm-stacks": 1, "hbm-capacity-bytes": 48 * (1 << 30), "hbf-stacks": 7}, "overlays": [L2P]},
+    {"id": "2h6f", "label": "2 HBM + 6 HBF", "system": "2hbm-6hbf.cfg", "policy": "kv-first", "overlays": [L2P]},
+    {"id": "4h4f", "label": "4 HBM + 4 HBF", "system": "4hbm-4hbf.cfg", "policy": "kv-first", "overlays": [L2P]},
+    {"id": "6h2f", "label": "6 HBM + 2 HBF", "system": "6hbm-2hbf.cfg", "policy": "kv-first", "overlays": [L2P]},
+    # hbf-stacks=0은 엔진이 거부 → 저장소 all-hbm 실험처럼 eight-stack-baseline(HBM 8 × 48 GiB)에 all-hbm 배치, HBF는 안 씀
+    {"id": "8h",   "label": "8 HBM (HBF 미사용, 384 GiB)", "system": "eight-stack-baseline.cfg", "policy": "all-hbm"},
+]
+# 논문 워크로드 (4장): 요청당 8K 토큰, 동시 32 시퀀스, 정상 상태 디코드 단계를 snapshot으로 설치 → 16토큰 suffix + 8토큰 출력, TPOT = 7 디코드 평균
+WORKLOADS = {"long_output": {"label": "Long OUTPUT (입력 2K / 출력 6K)", "prompt": 2048, "output": 6144},
+             "balanced":    {"label": "Balanced (4K / 4K)", "prompt": 4096, "output": 4096},
+             "long_input":  {"label": "Long INPUT (6K / 2K)", "prompt": 6144, "output": 2048}}
+PAPER_BATCH, PAPER_STREAM_REQUESTS, REPLAY_ITER_S = 32, 128, 0.05
+# 요청 방식: snapshot = 논문 측정(정상 상태 디코드 단계만), full = 같은 워크로드 스트림을 처음부터 끝까지 물리 실행
+# (sample-rate로 일부 반복만 정밀 계산, 쓰기는 전부 실행 → HBF 쓰기·지우기·분포가 나옴), simple = 합성 요청 직접 지정
+REQUEST_MODES = {"snapshot": "스냅샷 (논문 측정: 정상 상태 디코드 단계)", "full": "전체 구동 (워크로드 스트림 처음부터 끝까지)",
+                 "simple": "간단 (합성 요청 직접 지정)",
+                 "engine": "엔진 단독 (HBFSim 참조 실행기로 디코드 단계 재생: all-hbf 등, KV 쓰기 포함)"}
+# 엔진 단독 모드의 시나리오 (hbfsim-reference --scenarios). ServeLoop를 거치지 않으므로 KV를 HBF에 둘 수 있다
+ENGINE_SCENARIOS = {"all-hbf": "all-hbf: 가중치·KV 모두 HBF(FTL 경유), HBM은 FTL 매핑 캐시만",
+                    "flat": "flat: 주소 앞부분은 HBM, 나머지 HBF (고정 분할)",
+                    "direct-read": "direct-read: HBF 직접 읽기, 쓰기는 HBF",
+                    "demand-fill": "demand-fill: 읽은 HBF 페이지를 HBM 캐시에 채움",
+                    "reuse-filtered": "reuse-filtered: 두 번 이상 쓰인 페이지만 HBM 캐시에",
+                    "hbf-streaming": "hbf-streaming: 층 단위로 HBF에서 HBM 버퍼로 스트리밍",
+                    "all-hbm": "all-hbm: 전부 HBM (비교 기준)"}
+# HBM 배치: 논문 peer 모드 2개(paper_place.py) + ServeLoop 프리셋 3개
+POLICIES = {"kv-first": "KV 우선 (논문 peer: HBM을 실행 중 KV에 먼저, 남는 HBM에 가중치)",
+            "weights-first": "가중치 우선 (논문 peer: 가중치를 HBM에 먼저, 남는 HBM에 KV)",
+            "weights-hbf-kv-hbm": "ServeLoop 프리셋: 가중치 전부 HBF, KV HBM",
+            "weights-hbf-kv-hbf-cold": "ServeLoop 프리셋: 가중치 HBF, 차가운 KV는 HBF로",
+            "all-hbm": "ServeLoop 프리셋: 전부 HBM"}
+KV_MARGIN = 1.25   # KV 우선 예산 여유 (1.1에서는 replay가 선점 후 'decode frontier is inconsistent'로 실패)
+# GPU: 논문은 H200 NVL 측정 연산 프로파일(미배포). 대신 roofline을 H200 NVL BF16 dense 835 TFLOPS(1,671 sparse의 절반) x 0.6으로 근사
+PAPER_GPU = {"peak_tflops": 835.0, "efficiency": 0.6}
+INT_PARAMS = {"hbf_dies_per_stack", "hbf_stacks", "hbm_stacks"}
+# 기본 실행에서 스윕할 수 있는 인자 (1차원만): 사용자 단위 -> cfg 키 변환
+BASIC_SWEEP = {"hbf_read_us": ("hbf-read-ns", lambda v: int(round(v * 1000))),
+               "hbf_program_us": ("hbf-program-ns", lambda v: int(round(v * 1000))),
+               "hbf_program_pj_bit": ("hbf-thermal-program-energy-pj-per-bit", lambda v: f"{v:g}")}
+# 시뮬레이션 종류 x 코스트. 스냅샷: replay 스트림 요청 수, 측정 출력 토큰(디코드 단계 = 출력-1). 전체 구동: 요청 수, 정밀 계산 비율
+SIM_COSTS = {
+    "snapshot": {"fast": {"label": "빠름", "stream": 64, "output": 4, "suffix": 16},
+                 "normal": {"label": "보통 (논문)", "stream": 128, "output": 8, "suffix": 16},
+                 "precise": {"label": "정밀", "stream": 256, "output": 16, "suffix": 16}},
+    "full": {"fast": {"label": "빠름", "requests": 32, "sample_rate": 0.02},
+             "normal": {"label": "보통", "requests": 64, "sample_rate": 0.05},
+             "precise": {"label": "정밀", "requests": 128, "sample_rate": 0.2}},
+    # 엔진 단독: 동시 32 시퀀스의 디코드 단계 수 (70B 2단계 ≈ 3분/점, Apple M5 Max 18코어 기준)
+    "engine": {"fast": {"label": "빠름", "steps": 1}, "normal": {"label": "보통", "steps": 2},
+               "precise": {"label": "정밀", "steps": 4}},
+}
+
+
+def apply_cost(spec):
+    """종류·코스트 프리셋을 spec의 세부 값으로 펼친다 (개발자 모드의 직접 입력값이 있으면 그것이 우선)."""
+    kind, cost = spec["request_mode"], spec.get("sim_cost", "normal")
+    if kind not in SIM_COSTS:
+        return
+    if cost not in SIM_COSTS[kind]:
+        raise ValueError("알 수 없는 시뮬레이션 코스트")
+    c = SIM_COSTS[kind][cost]
+    if kind == "engine":
+        spec.setdefault("engine_steps", c["steps"])
+    elif kind == "snapshot":
+        spec.setdefault("stream_requests", c["stream"]); spec.setdefault("snap_output_tokens", c["output"])
+        spec.setdefault("snap_suffix_tokens", c["suffix"])
+    else:
+        spec.setdefault("full_requests", c["requests"]); spec.setdefault("sample_rate", c["sample_rate"])
+
+
+def read_base_cfg():
+    kv, order = {}, []
+    for line in BASE_CFG.read_text().splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        kv[k.strip()] = v.strip()
+        order.append(k.strip())
+    return kv, order
+
+
+def build_overrides(p, base):
+    """사용자 값 -> cfg 키 값. 실패하면 ValueError(한국어 이유)."""
+    stacks = int(round(p["hbf_stacks"])); hstacks = int(round(p["hbm_stacks"]))
+    dies = int(round(p["hbf_dies_per_stack"]))
+    if stacks < 1 or hstacks < 1:
+        raise ValueError("HBM·HBF 스택 수는 1 이상 (HBF 0은 엔진이 거부)")
+    if dies < 1:
+        raise ValueError("die 수는 1 이상")
+    if dies <= 16:
+        ch, dpc = dies, 1
+    elif dies % 16 == 0:
+        ch, dpc = 16, dies // 16
+    else:
+        raise ValueError("die 수가 16 초과면 16의 배수여야 함 (채널 16 x 채널당 die)")
+    planes = int(base["hbf-planes-per-die"]); pages = int(base["hbf-pages-per-block"]); psz = int(base["hbf-page-size"])
+    bytes_per_bpp = ch * dpc * planes * pages * psz      # 스택 하나에서 blocks-per-plane 1개당 용량
+    bpp = int(round(p["hbf_cap_gib"] * GiB / bytes_per_bpp))
+    if bpp < 8:
+        raise ValueError(f"HBF 용량이 너무 작음 (plane당 블록 {bpp}개)")
+    chbw = p["hbf_die_bw_gbs"] * dpc       # 채널 버스 = die 대역폭 x 채널당 die
+    hbm_ch = int(base["hbm-channels"]); hbm_w = int(base["hbm-channel-width-bits"])
+    pin = p["hbm_bw_gbs"] * 8.0 / (hbm_ch * hbm_w)
+    if min(p["hbf_read_us"], p["hbf_program_us"], p["hbf_erase_ms"], p["hbm_cap_gib"], p["hbm_bw_gbs"]) <= 0:
+        raise ValueError("용량·대역폭·지연은 0보다 커야 함")
+    ov = {
+        "hbm-stacks": hstacks, "hbm-capacity-bytes": int(round(p["hbm_cap_gib"] * GiB)) * hstacks, "hbm-pin-rate-gbps": f"{pin:g}",
+        "hbf-stacks": stacks, "hbf-channels": ch, "hbf-dies-per-channel": dpc, "hbf-blocks-per-plane": bpp,
+        "hbf-channel-bw": f"{chbw:g}", "hbf-ecc-decode-raw-bw": f"{chbw:g}", "hbf-ecc-encode-raw-bw": f"{chbw:g}",
+        "hbf-read-ns": int(round(p["hbf_read_us"] * 1000)), "hbf-program-ns": int(round(p["hbf_program_us"] * 1000)),
+        "hbf-erase-ns": int(round(p["hbf_erase_ms"] * 1e6)),
+        "hbf-thermal-read-energy-pj-per-bit": f"{p['hbf_read_pj_bit']:g}",
+        "hbf-thermal-program-energy-pj-per-bit": f"{p['hbf_program_pj_bit']:g}",
+        "hbf-thermal-erase-energy-uj-per-block": f"{p['hbf_erase_uj_block']:g}",
+    }
+    actual = {"hbf_stacks": stacks, "hbm_stacks": hstacks,
+              "hbf_static_w": float(base.get("hbf-thermal-static-power-w", 0)), "hbm_static_w": float(base.get("hbm-thermal-static-power-w", 0)),
+              "hbf_capacity_gib_actual": stacks * bpp * bytes_per_bpp / GiB, "hbf_total_pages": stacks * bpp * bytes_per_bpp // psz,
+              "hbf_total_blocks": stacks * ch * dpc * planes * bpp, "hbf_channels": ch, "hbf_dies_per_channel": dpc}
+    return ov, actual
+
+
+def actual_from_kv(kv):
+    g = lambda k: int(kv[k])
+    if g("hbf-stacks") == 0:
+        return {"hbf_stacks": 0, "hbm_stacks": g("hbm-stacks"), "hbf_static_w": 0.0, "hbm_static_w": float(kv.get("hbm-thermal-static-power-w", 0)),
+                "hbf_capacity_gib_actual": 0, "hbf_total_pages": 0, "hbf_total_blocks": 0, "hbf_channels": 0, "hbf_dies_per_channel": 0}
+    pages = g("hbf-stacks") * g("hbf-channels") * g("hbf-dies-per-channel") * g("hbf-planes-per-die") * g("hbf-blocks-per-plane") * g("hbf-pages-per-block")
+    return {"hbf_stacks": g("hbf-stacks"), "hbm_stacks": g("hbm-stacks"),
+            "hbf_static_w": float(kv.get("hbf-thermal-static-power-w", 0)), "hbm_static_w": float(kv.get("hbm-thermal-static-power-w", 0)),
+            "hbf_capacity_gib_actual": pages * g("hbf-page-size") / GiB, "hbf_total_pages": pages,
+            "hbf_total_blocks": pages // g("hbf-pages-per-block"), "hbf_channels": g("hbf-channels"), "hbf_dies_per_channel": g("hbf-dies-per-channel")}
+
+
+def cfg_kv(text):
+    kv = {}
+    for line in text.splitlines():
+        t = line.strip()
+        if t and not t.startswith("#") and "=" in t:
+            k, v = t.split("=", 1); kv[k.strip()] = v.strip()
+    return kv
+
+
+def write_cfg(path, ov, base_text):
+    out, seen = [], set()
+    for line in base_text.splitlines():
+        s = line.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k = s.split("=", 1)[0].strip()
+            if k in ov:
+                out.append(f"{k}={ov[k]}"); seen.add(k); continue
+        out.append(line)
+    for k, v in ov.items():
+        if k not in seen:
+            out.append(f"{k}={v}")
+    path.write_text("# hbfsweep: generated from " + str(BASE_CFG) + "\n" + "\n".join(out) + "\n")
+
+
+def axis_values(a):
+    s, e, st = float(a["start"]), float(a["end"]), float(a["step"])
+    if st <= 0:
+        raise ValueError("간격은 0보다 커야 함")
+    if e < s:
+        raise ValueError("끝 값이 시작 값보다 작음")
+    n = int((e - s) / st + 1e-9) + 1
+    if n > 200:
+        raise ValueError("한 축 점이 200개를 넘음")
+    vals = [round(s + i * st, 6) for i in range(n)]
+    if a["param"] in INT_PARAMS:
+        vals = sorted(set(int(round(v)) for v in vals))
+    return vals
+
+
+# ---- 결과 추출 -------------------------------------------------------------------
+def extract(result_path, actual):
+    r = json.loads(Path(result_path).read_text())
+    s = r["serveloop"]["summary"]
+    pc = s.get("latency_percentiles", {})
+    t = r["final_execution"]["session"]["final_measurement"]["device_workload_totals"]
+    hbm, hbf = t.get("hbm") or {}, t.get("hbf") or {}
+    st = hbf.get("state") or {}
+    hist = st.get("block_erase_count_histogram") or {}
+    total_pages = actual["hbf_total_pages"]
+    progs = hbf.get("page_programs", 0)
+    ns = lambda v: None if v is None else v / 1e6
+    dec = [b["finish_ns"] - b["batch_origin_ns"] for b in r["serveloop"].get("batches", []) if b.get("kind") == "decode"]
+    m = {
+        "tpot_decode_ms": sum(dec) / len(dec) / 1e6 if dec else None, "decode_steps": len(dec),
+        "ttft_ms": ns(s.get("mean_ttft_ns")), "ttft_p95_ms": ns(pc.get("ttft_ns", {}).get("p95")),
+        "tpot_ms": ns(s.get("mean_tpot_ns")), "tpot_p95_ms": ns(pc.get("tpot_ns", {}).get("p95")),
+        "hbm_accesses": hbm.get("channel_transfers"),
+        "hbm_accesses_ftl_map": hbm.get("controller_buffer_transfers"),
+        "hbm_read_gb": (hbm.get("read_bytes") or 0) / 1e9, "hbm_write_gb": (hbm.get("write_bytes") or 0) / 1e9,
+        "hbf_page_reads": hbf.get("page_reads"), "hbf_page_programs": progs, "hbf_block_erases": hbf.get("block_erases"),
+        "hbf_accesses": (hbf.get("page_reads") or 0) + progs + (hbf.get("block_erases") or 0),
+        "hbf_avg_writes_per_page": progs / total_pages if total_pages else None,
+        "erase_mean": st.get("mean_block_erase_count"), "erase_std": st.get("block_erase_count_stddev"),
+        "erase_max": st.get("max_block_erase_count"), "erase_min": st.get("min_block_erase_count"),
+        "erase_hist": hist, "waf": hbf.get("waf"),
+        "throughput_tok_s": s.get("output_token_throughput_per_second"),
+    }
+    # 에너지·전력: 시뮬레이터의 열 모델 동적 에너지(J) / 실행 구간. 정적 전력은 cfg 값 x 스택 수(가정치, 에너지 합계에는 안 들어 있음)
+    dur = (s.get("duration_ns") or 0) / 1e9
+    e_hbf, e_hbm = hbf.get("thermal_media_energy_j") or 0.0, hbm.get("thermal_energy_j") or 0.0
+    st_hbf = actual["hbf_static_w"] * actual["hbf_stacks"]; st_hbm = actual["hbm_static_w"] * actual["hbm_stacks"]
+    m.update({"duration_s": dur, "hbf_energy_j": e_hbf, "hbm_energy_j": e_hbm,
+              "hbf_dyn_power_w": e_hbf / dur if dur else None, "hbm_dyn_power_w": e_hbm / dur if dur else None,
+              "static_power_w": st_hbf + st_hbm,
+              "total_power_w": (e_hbf + e_hbm) / dur + st_hbf + st_hbm if dur else None,
+              "energy_per_token_mj": (e_hbf + e_hbm + (st_hbf + st_hbm) * dur) / s["output_tokens"] * 1e3 if s.get("output_tokens") else None})
+    return m
+
+
+METRICS = [
+    ("ttft_ms", "TTFT 평균 (ms)"), ("ttft_p95_ms", "TTFT p95 (ms)"),
+    ("tpot_decode_ms", "TPOT 디코드 단계 평균 (ms, 논문 정의)"), ("tpot_ms", "TPOT 요청 평균 (ms, ServeLoop)"), ("tpot_p95_ms", "TPOT p95 (ms)"),
+    ("hbm_accesses", "HBM 총 접근 (채널 전송 수)"), ("hbm_accesses_ftl_map", "  └ FTL 매핑 조회분"),
+    ("hbf_accesses", "HBF 총 접근 (읽기+쓰기+지우기)"), ("hbf_page_reads", "HBF 페이지 읽기"),
+    ("hbf_page_programs", "HBF 페이지 쓰기"), ("hbf_block_erases", "HBF 블록 지우기"),
+    ("hbf_avg_writes_per_page", "페이지당 평균 쓰기"),
+    ("erase_mean", "블록당 지우기 평균"), ("erase_std", "블록당 지우기 표준편차"), ("erase_max", "블록당 지우기 최대"),
+    ("total_power_w", "메모리 평균 전력 합계 (W)"), ("hbf_dyn_power_w", "HBF 동적 전력 (W)"), ("hbm_dyn_power_w", "HBM 동적 전력 (W)"),
+    ("hbf_energy_j", "HBF 동적 에너지 (J)"), ("hbm_energy_j", "HBM 동적 에너지 (J)"), ("energy_per_token_mj", "출력 토큰당 메모리 에너지 (mJ)"),
+    ("hbm_read_gb", "HBM 읽기 (GB)"), ("hbm_write_gb", "HBM 쓰기 (GB)"), ("throughput_tok_s", "출력 처리량 (tok/s)"),
+    ("array_program_ms", "HBF 쓰기 작업 시간 합 (ms, 엔진 단독)"), ("array_erase_ms", "HBF 지우기 작업 시간 합 (ms, 엔진 단독)"),
+    ("plane_read_max", "plane당 읽기 최대 (페이지, 횟수 기록)"), ("plane_read_mean", "plane당 읽기 평균 (페이지, 횟수 기록)"),
+    ("plane_prog_max", "plane당 쓰기 최대 (페이지, 횟수 기록)"), ("plane_prog_mean", "plane당 쓰기 평균 (페이지, 횟수 기록)"),
+    ("plane_erase_max", "plane당 지우기 최대 (블록, 횟수 기록)"), ("plane_erase_mean", "plane당 지우기 평균 (블록, 횟수 기록)"),
+    ("blocks_erased", "이번 실행에서 지워진 블록 수 (횟수 기록)"), ("block_erase_max_run", "블록당 지우기 최대, 이번 실행 (횟수 기록)"),
+    ("page_read_max", "페이지당 읽기 최대 (회, 페이지별 기록)"), ("page_read_mean", "읽힌 페이지당 읽기 평균 (회, 페이지별 기록)"),
+    ("page_read_pages", "읽힌 페이지 수 (페이지별 기록)"), ("page_prog_max", "페이지당 쓰기 최대 (회, 페이지별 기록)"),
+    ("block_prog_max", "블록당 쓰기 최대 (페이지, 페이지별 기록)"),
+    ("step_drain_ms", "단계당 시간, 쓰기 완료 포함 (ms, 엔진 단독)"), ("op_latency_mean_us", "요청 지연 평균 (µs, 엔진 단독)"), ("op_latency_p95_us", "요청 지연 p95 (µs, 엔진 단독)"),
+]
+
+
+# ---- 스윕 실행 -------------------------------------------------------------------
+def overlay_kv(paths):
+    ov = {}
+    for o in paths:        # ServeLoop --overlay와 같은 순서: system 다음에 덮어씀
+        ov.update(cfg_kv((SERVELOOP / "configs" / o).read_text()))
+    return ov
+
+
+class Sweep:
+    def __init__(self, spec, workers, dry=False):
+        self.id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+        self.dry = dry                    # 0.8.0: 대기열에 넣을 때 설정만 검사 (임시 폴더에 만들어 보고 실행은 안 함)
+        self.dir = Path(tempfile.mkdtemp(prefix="hbfsweep_check_")) / "x" if dry else RUNS / self.id
+        self.dir.mkdir(parents=True, exist_ok=False)   # 출력 폴더 재사용 금지
+        self.spec, self.workers = spec, workers
+        self.points, self.lock, self.cancelled = [], threading.Lock(), False
+        self.procs = {}
+        self.started = time.time(); self.finished = None
+        self.basic = spec.get("mode") == "basic"
+        if self.basic:
+            bm = next((b for b in BASIC_MODES if b["id"] == spec.get("basic_mode")), None)
+            if not bm:
+                raise ValueError("알 수 없는 기본 모드")
+            # 기본 모드: 논문 설정 고정 (구성·배치·GPU). 고르는 것: 모델, 워크로드, 구성, 시뮬레이션 종류·코스트,
+            # 그리고 스윕(읽기 시간 / 쓰기 시간 / 쓰기 에너지): 주 변수(가로축) 하나 + 부 변수(색, 값 최대 7개) 하나까지
+            kind = spec.get("request_mode") if spec.get("request_mode") in ("snapshot", "full", "engine") else "snapshot"
+            spec.update({"policy": bm["policy"], **PAPER_GPU, "basic_label": bm["label"], "system": bm["system"],
+                         "request_mode": kind, "kv_cold": "hbf" if kind == "full" else "none",
+                         "workload": spec.get("workload") or "balanced", "sim_cost": spec.get("sim_cost") or "normal"})
+            if kind == "engine":   # 8H는 HBF가 없으므로 all-hbm만
+                spec["scenario"] = "all-hbm" if bm["policy"] == "all-hbm" else (spec.get("scenario") or "all-hbf")
+            for k in ("stream_requests", "snap_output_tokens", "snap_suffix_tokens", "full_requests", "sample_rate", "engine_steps"):
+                spec.pop(k, None)                  # 기본 모드는 프리셋 값만
+            self.base_text = (SERVELOOP / "configs/systems" / bm["system"]).read_text()
+            ov = overlay_kv(bm.get("overlays", [])); ov.update(bm.get("overrides", {}))
+            spec["overrides"] = {k: str(v) for k, v in ov.items()}
+            kv = cfg_kv(self.base_text); kv.update({k: str(v) for k, v in ov.items()})
+            actual = actual_from_kv(kv)
+            if bm["policy"] == "all-hbm":   # HBF 미사용: 정적 전력에서 제외
+                actual["hbf_static_w"] = 0.0
+            axes = [a for a in (spec.get("axes") or []) if a and a.get("param")]
+            if len(axes) > 2:
+                raise ValueError("기본 실행은 주 변수 + 부 변수 2개까지")
+            if any(a["param"] not in BASIC_SWEEP for a in axes):
+                raise ValueError("기본 실행 스윕 인자는 읽기 시간, 쓰기 시간, 쓰기 에너지뿐입니다")
+            if len(axes) == 2 and axes[0]["param"] == axes[1]["param"]:
+                raise ValueError("주 변수와 부 변수가 같음")
+            self.axes = [{"param": a["param"], "values": axis_values(a)} for a in axes]
+            if len(self.axes) == 2 and len(self.axes[1]["values"]) > 7:
+                raise ValueError(f"부 변수 값이 {len(self.axes[1]['values'])}개: 색으로 구분하므로 7개 이하로 (간격을 넓히세요)")
+            spec["axes"] = self.axes
+            if len(self.axes) == 2:
+                spec["chart"] = "lines"          # 그래프: 가로축 = 주 변수, 색별 선 = 부 변수 값
+            grid = list(itertools.product(*[a["values"] for a in self.axes])) if self.axes else [()]
+            if len(grid) > 120:
+                raise ValueError(f"점이 {len(grid)}개: 기본 실행은 120개 이하로 (간격을 넓히세요)")
+            for i, combo in enumerate(grid):
+                o = dict(ov)
+                for a, v in zip(self.axes, combo):
+                    key, conv = BASIC_SWEEP[a["param"]]
+                    if v <= 0:
+                        raise ValueError("스윕 값은 0보다 커야 함")
+                    o[key] = conv(v)
+                self.points.append({"i": i, "coord": list(combo), "params": {a["param"]: v for a, v in zip(self.axes, combo)},
+                                    "status": "queued", "metrics": None, "error": None, "sec": None, "ov": o, "actual": dict(actual)})
+        else:
+            spec.setdefault("request_mode", "snapshot"); spec.setdefault("policy", "kv-first"); spec.setdefault("kv_cold", "none")
+            if spec["request_mode"] == "paper":
+                spec["request_mode"] = "snapshot"
+            if spec["policy"] not in POLICIES:
+                raise ValueError("알 수 없는 HBM 배치")
+            if spec["request_mode"] not in REQUEST_MODES:
+                raise ValueError("알 수 없는 요청 방식")
+            self._init_sweep(spec)
+        apply_cost(spec)
+        if spec["request_mode"] == "engine":
+            spec.setdefault("scenario", "all-hbf")
+            if spec["scenario"] not in ENGINE_SCENARIOS:
+                raise ValueError("알 수 없는 엔진 시나리오")
+            if is_moe(spec["model"]):
+                raise ValueError("엔진 단독 모드는 dense 모델만 됨 (MoE 전문가 선택을 트레이스로 아직 안 만듦)")
+            if not REFERENCE.exists():
+                raise ValueError(f"참조 실행기 없음: {REFERENCE}  (install.sh가 hbfsim_reference 대상도 빌드해야 함)")
+        if spec.get("page_counts"):
+            spec["counts"] = True
+            if not (COUNT_SIM.exists() and COUNT_REF.exists()):
+                raise ValueError("페이지별 횟수 집계용 엔진이 없음: install.sh (Windows는 install.bat)를 다시 실행하세요")
+        if spec["request_mode"] in ("snapshot", "full", "engine") and spec.get("workload") not in WORKLOADS:
+            raise ValueError("알 수 없는 워크로드")
+        if spec["request_mode"] == "snapshot" and is_moe(spec["model"]):
+            raise ValueError("논문 요청 방식(snapshot 재개)은 MoE 모델에서 안 됨: ServeLoop 공개판이 MoE의 prefix 캐시를 거부함. "
+                             "개발자 모드의 간단 요청으로 실행하세요")
+        self._init_common(spec, workers)
+
+    def _init_sweep(self, spec):
+        self.base_text = BASE_CFG.read_text()
+        base_kv = cfg_kv(self.base_text)
+        l2p = overlay_kv([L2P])          # 논문 기본: FTL 변환 캐시 0.1 %
+        axes = [a for a in spec["axes"] if a and a.get("param")]
+        if not axes:
+            raise ValueError("스윕 축을 하나 이상 지정")
+        if len(axes) > 2:
+            raise ValueError("스윕은 최대 2차원")
+        if len(axes) == 2 and axes[0]["param"] == axes[1]["param"]:
+            raise ValueError("두 축이 같은 인자")
+        self.axes = [{"param": a["param"], "values": axis_values(a)} for a in axes]
+        grid = list(itertools.product(*[a["values"] for a in self.axes]))
+        if len(grid) > 400:
+            raise ValueError(f"점이 {len(grid)}개: 400개 이하로 줄여 주세요")
+        if "chart" in spec:                      # 선택: 2축을 선 그래프 합치기로 (기본 실행과 같은 모양)
+            if spec["chart"] != "lines" or len(self.axes) != 2:
+                spec.pop("chart")
+            elif len(self.axes[1]["values"]) > 7:
+                raise ValueError(f"축 2 값이 {len(self.axes[1]['values'])}개: 선 그래프 합치기는 색으로 구분하므로 7개 이하로 (간격을 넓히세요)")
+        fixed = {k: float(spec.get("fixed", {}).get(k, v["default"])) for k, v in PARAMS.items()}
+        for i, combo in enumerate(grid):
+            p = dict(fixed)
+            for a, v in zip(self.axes, combo):
+                p[a["param"]] = v
+            pt = {"i": i, "coord": list(combo), "params": p, "status": "queued", "metrics": None, "error": None, "sec": None}
+            try:
+                ov, pt["actual"] = build_overrides(p, base_kv)
+                pt["ov"] = {**l2p, **ov}
+            except ValueError as e:
+                pt["status"], pt["error"] = "invalid", str(e)
+            self.points.append(pt)
+
+    def _init_common(self, spec, workers):
+        mid = model_id(spec["model"])
+        if spec["request_mode"] in ("snapshot", "full", "engine"):
+            w = WORKLOADS[spec["workload"]]
+            life_s = (w["output"] + -(-w["prompt"] // 2048)) * REPLAY_ITER_S     # 요청 하나의 replay 수명
+            self.req_json = {   # 정상 상태가 되도록 수명당 1.5배로 도착. suffix 16토큰 private id (공유 없음, 논문과 같음)
+                "schema": {"name": "serveloop.synthetic_requests", "version": 1},
+                "request_count": int(spec.get("stream_requests", PAPER_STREAM_REQUESTS)) if spec["request_mode"] == "snapshot"
+                                 else int(spec.get("full_requests", 64)),
+                "arrival_rate_per_second": round(1.5 * PAPER_BATCH / life_s, 6),
+                "prompt_lognormal_mean_tokens": float(w["prompt"]), "prompt_lognormal_sigma": 0.0,
+                "output_lognormal_mean_tokens": float(w["output"]), "output_lognormal_sigma": 0.0,
+                "model_probabilities": {mid: 1.0}, "seed": 7, "first_arrival_policy": "zero",
+                "shared_prefix_tokens": 16, "shared_prefix_groups": 1, "prefix_reuse_probability": 0.0}
+            self.kv_tokens = PAPER_BATCH * (w["prompt"] + w["output"] // 2)
+            scheduler = {"max_batch_requests": PAPER_BATCH, "max_batch_tokens": 8192, "prefill_chunk_tokens": 2048}
+        else:
+            reqs = spec["requests"]
+            self.req_json = {
+                "schema": {"name": "serveloop.synthetic_requests", "version": 1},
+                "request_count": int(reqs["count"]), "arrival_rate_per_second": float(reqs["rate"]),
+                "prompt_lognormal_mean_tokens": float(reqs["prompt"]), "prompt_lognormal_sigma": float(reqs.get("prompt_sigma", 0)),
+                "output_lognormal_mean_tokens": float(reqs["output"]), "output_lognormal_sigma": float(reqs.get("output_sigma", 0)),
+                "model_probabilities": {mid: 1.0}, "seed": int(reqs.get("seed", 7)), "first_arrival_policy": "zero"}
+            self.kv_tokens = int(reqs["count"]) * (int(float(reqs["prompt"])) + int(float(reqs["output"])))
+            scheduler = {"max_batch_requests": 256, "max_batch_tokens": 8192, "prefill_chunk_tokens": 2048}
+        (self.dir / "requests.json").write_text(json.dumps(self.req_json, indent=1))
+        self.run_config = {"schema": {"name": "serveloop.run_config", "version": 2}, "scheduler": scheduler,
+                           "timing": {"type": "roofline", "prefetch_depth": 1},
+                           "compute": {"peak_tflops": float(spec.get("peak_tflops", PAPER_GPU["peak_tflops"])),
+                                       "efficiency": float(spec.get("efficiency", PAPER_GPU["efficiency"]))}}
+        (self.dir / "run-config.json").write_text(json.dumps(self.run_config, indent=1))
+        self.router = None
+        if is_moe(spec["model"]):   # MoE 모델은 라우터가 필요: ServeLoop 합성 라우터 사용
+            ro = spec.get("router") or {}
+            rj = {"schema": {"name": "serveloop.synthetic_router", "version": 1}, "seed": int(ro.get("seed", 11)),
+                  "hot_experts": int(ro.get("hot_experts", 2)), "hot_mass": float(ro.get("hot_mass", 0.9)), "alpha": float(ro.get("alpha", 1.2))}
+            self.router = self.dir / "router.json"
+            self.router.write_text(json.dumps(rj, indent=1))
+        if spec["request_mode"] == "engine":   # 트레이스는 모든 점이 같다: 한 번만 만든다
+            shape = engine_mode.model_shape(SERVELOOP / "models" / spec["model"])
+            (self.dir / "engine").mkdir()
+            self.engine_info = engine_mode.write_traces(shape, WORKLOADS[spec["workload"]], int(spec.get("engine_batch", PAPER_BATCH)),
+                                                        int(spec["engine_steps"]), self.run_config["compute"]["peak_tflops"],
+                                                        self.run_config["compute"]["efficiency"], self.dir / "engine")
+        (self.dir / "sweep.json").write_text(json.dumps({"id": self.id, "spec": spec, "axes": self.axes,
+            "base_cfg": str(BASE_CFG) if not self.basic else spec["system"], "simulator": str(SIMULATOR), "serveloop": str(SERVELOOP), "workers": workers}, indent=1, ensure_ascii=False))
+        if not self.dry:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        self._save()                      # 시작하자마자 저장소에 기록(진행 중)
+        todo = [p for p in self.points if p["status"] == "queued"]
+        with ThreadPoolExecutor(max_workers=self.workers) as ex:
+            list(ex.map(self._one, todo))
+        self.finished = time.time()
+        self._save()
+
+    def _exec(self, pt, d, name, cmd, env=None):
+        """하위 프로세스 하나 실행 (새 세션 = 중단 시 이 그룹 PID만 종료)."""
+        with open(d / "cmds.txt", "a") as f:
+            f.write(" ".join(cmd) + "\n")
+        with open(d / f"{name}.out", "w") as fo, open(d / f"{name}.err", "w") as fe:
+            if WINDOWS:   # 0.6.4: 새 프로세스 그룹 (중단 시 taskkill /T로 이 트리만 종료)
+                pr = subprocess.Popen(cmd, cwd=str(SERVELOOP), stdout=fo, stderr=fe,
+                                      creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                                      env={**os.environ, **(env or {})})
+            else:
+                pr = subprocess.Popen(cmd, cwd=str(SERVELOOP), stdout=fo, stderr=fe, start_new_session=True,
+                                      env={**os.environ, **(env or {})})
+            with self.lock:
+                self.procs[pt["i"]] = pr
+            if WINDOWS:
+                rc = pr.wait()
+                cpu_s, rss_mb = win_usage(pr)              # 이 프로세스 자신의 CPU 시간·최대 메모리 (자식 제외)
+            else:
+                _, status, ru = os.wait4(pr.pid, 0)          # 이 하위 프로세스(와 그 자식)의 CPU 시간·최대 메모리
+                rc = pr.returncode = os.waitstatus_to_exitcode(status)
+                cpu_s = ru.ru_utime + ru.ru_stime
+                rss_mb = ru.ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)
+            with self.lock:
+                self.procs.pop(pt["i"], None)
+        acc = pt.setdefault("usage", {"cpu_s": 0.0, "max_rss_mb": 0.0, "steps": {}})
+        acc["cpu_s"] = round(acc["cpu_s"] + cpu_s, 2)
+        acc["max_rss_mb"] = round(max(acc["max_rss_mb"], rss_mb), 1)
+        acc["steps"][name] = {"cpu_s": round(cpu_s, 2), "max_rss_mb": round(rss_mb, 1)}
+        if rc != 0:
+            tail = (d / f"{name}.err").read_text(errors="replace").strip().splitlines()[-6:]
+            raise RuntimeError(f"{name} rc={rc}: " + " | ".join(tail)[-700:])
+        return (d / f"{name}.out").read_text(errors="replace")
+
+    def _counts(self, fn):
+        """횟수 기록 후처리. 실패해도 시뮬레이션 결과는 그대로 둠."""
+        try:
+            return fn()
+        except Exception as e:   # noqa: BLE001
+            return {"counts_error": str(e)[:300]}
+
+    def _one(self, pt):
+        if self.cancelled:
+            pt["status"] = "cancelled"; return
+        if getattr(self, "abort", None):
+            pt["status"], pt["error"] = "failed", self.abort; self._save(); return
+        d = self.dir / f"p{pt['i']:03d}"
+        d.mkdir()
+        write_cfg(d / "system.cfg", pt["ov"], self.base_text)
+        sp = self.spec
+        model = str(SERVELOOP / "models" / sp["model"])
+        pc = bool(sp.get("page_counts"))
+        page_env = {"HBFSIM_PAGE_COUNTS": str(d.resolve() / counts.PAGE_BIN)} if pc else {}
+        pt["status"] = "running"; t0 = time.time(); pt["started"] = t0
+        self._save()                      # 저장소에도 '실행 중'으로 바로 반영
+        try:
+            if sp["request_mode"] == "engine":
+                e = self.dir / "engine"
+                geom = counts.geometry(SIMULATOR, [d / "system.cfg"]) if sp.get("counts") else None
+                extra = ["--address-heatmap-bins", str(geom["planes"])] if geom and geom["planes"] <= 8192 else []
+                self._exec(pt, d, "reference", [str(COUNT_REF if pc else REFERENCE), "--config", str(REF_POLICY), "--config", str(d / "system.cfg"),
+                                                "--trace", str(e / "trace.txt"), "--initial-image-trace", str(e / "initial.txt"),
+                                                "--scenarios", sp["scenario"], "--trace-mode", "off",
+                                                "--summary-json", str(d / "summary.json")] + extra, env=page_env)
+                pt["metrics"] = engine_mode.extract(d / "summary.json", self.engine_info, pt["actual"]); pt["status"] = "done"
+                if geom:
+                    pt["metrics"].update(self._counts(lambda: counts.from_engine_summary(d, geom, d / "summary.json")))
+                (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
+                pt["sec"] = round(time.time() - t0, 1)
+                self._save()
+                return
+            # 1) HBM 배치
+            if sp["policy"] in ("kv-first", "weights-first"):
+                out = self._exec(pt, d, "placement", [sys.executable, str(HERE / "paper_place.py"), "--model", model,
+                                 "--system", str(d / "system.cfg"), "--simulator", str(SIMULATOR), "--policy", sp["policy"],
+                                 "--kv-budget-tokens", str(self.kv_tokens), "--margin", str(KV_MARGIN),
+                                 "--kv-cold", sp.get("kv_cold", "none"),
+                                 "--out", str(d / "placement.json")], env={"PYTHONPATH": str(SERVELOOP)})
+                pt["placement"] = json.loads(out.strip().splitlines()[-1])
+                pl = pt["placement"]
+                need = pl.get("kv_budget", 0) / KV_MARGIN       # 32 시퀀스 KV (여유 제외)
+                if (sp["request_mode"] == "snapshot" and pl.get("kv_home", "hbm") == "hbm"
+                        and sp["policy"] == "kv-first" and need > pl.get("hbm_usable", 0)):
+                    self.abort = (
+                        f"KV가 HBM에 안 들어감: 동시 32 시퀀스 KV {need / GiB:.1f} GiB > HBM 가용 {pl['hbm_usable'] / GiB:.1f} GiB. "
+                        "논문은 넘친 KV를 HBF에 두지만(1H7F 70B: HBF에서 KV 8–28 GiB 읽음) ServeLoop 원본은 실행 중 KV를 HBM에만 둬서 "
+                        "선점이 생기고 스냅샷이 'decode frontier is inconsistent'로 실패함. 더 큰 HBM 구성(2H6F 이상), 작은 모델, "
+                        "엔진 단독 모드, 또는 연구판을 쓰세요.")   # 같은 이유로 나머지 점도 실패: 바로 끝냄
+                    raise RuntimeError(self.abort)
+                placement = str(d / "placement.json")
+            else:
+                placement = sp["policy"]
+            common = ["--model", model, "--system", str(d / "system.cfg"), "--placement", placement,
+                      "--run-config", str(self.dir / "run-config.json"), "--simulator", str(SIMULATOR)]
+            if self.router:
+                common += ["--router", str(self.router)]
+            run = [sys.executable, "-m", "serveloop", "run"] + common + ["--out", str(d / "out")]
+            if sp["request_mode"] == "snapshot":
+                # 2) 논리 replay로 정상 상태 디코드 단계 고르기 → 3) 그 상태에서 16토큰 suffix + 8토큰 출력만 시간 측정
+                self._exec(pt, d, "snapshot", [sys.executable, "-m", "serveloop", "snapshot"] + common +
+                           ["--output-tokens", str(int(sp.get("snap_output_tokens", 8))),
+                            "--suffix-tokens", str(int(sp.get("snap_suffix_tokens", 16)))] +
+                           ["--requests", str(self.dir / "requests.json"), "--out", str(d / "snap")])
+                snap = json.loads((d / "snap" / "snapshot.json").read_text())
+                minimum = snap.get("image", {}).get("minimum_prefix_cache_bytes")
+                if not minimum:
+                    m = re.search(r"prefix-cache-bytes >= (\d+)", (d / "snapshot.out").read_text())
+                    minimum = int(m.group(1))
+                pt["snapshot"] = {k: snap.get(k) for k in ("selection",) if k in snap}
+                # 예산을 이미지 크기와 딱 맞추면 suffix 블록 게시 때 LRU가 한 시퀀스의 문맥을 밀어내 그 요청이 전체 재prefill됨(실측) → 여유 5 %
+                minimum = int(int(minimum) * 1.05)
+                run += ["--requests", str(d / "snap" / "requests.json"), "--prefix-image", str(d / "snap" / "prefix-image.json"),
+                        "--prefix-cache-bytes", str(minimum)]
+            else:
+                run += ["--requests", str(self.dir / "requests.json")]
+                rate = float(sp.get("sample_rate") or 0)
+                if sp["request_mode"] == "full" and 0 < rate < 1:
+                    run += ["--sample-rate", str(rate)]
+            geom = counts.geometry(SIMULATOR, [d / "system.cfg"]) if sp.get("counts") else None
+            if geom:   # 횟수 기록: 같은 ServeLoop 실행을 plane_count.py로 감싸 heatmap·마모 기록을 켬 (결과값은 동일)
+                run = [sys.executable, str(HERE / "plane_count.py"), str(d), str(geom["planes"]), "--"] + run[3:]
+                if pc:      # 이 실행만 집계용 엔진으로 (배치 계산·스냅샷은 원본 엔진)
+                    run = [str(COUNT_SIM) if x == str(SIMULATOR) else x for x in run]
+            self._exec(pt, d, "run", run, env={"PYTHONPATH": str(SERVELOOP), **page_env} if geom else None)
+            res = sorted((d / "out").glob("*/result.json"))
+            if not res:
+                raise RuntimeError("result.json 없음")
+            pt["metrics"] = extract(res[-1], pt["actual"]); pt["status"] = "done"
+            if geom:
+                def _c():
+                    out = counts.from_stream(d, geom, json.loads((d / "heat_sum.json").read_text()))
+                    wear = sorted((d / "wear").glob("*.json"))
+                    if wear:
+                        out.update(counts.from_wear(d, geom, wear[-1]))
+                    return out
+                pt["metrics"].update(self._counts(_c))
+            (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
+        except Exception as e:  # noqa
+            pt["status"] = "cancelled" if self.cancelled else "failed"
+            pt["error"] = str(e)[:900]
+        pt["sec"] = round(time.time() - t0, 1)
+        self._save()
+
+    def cancel(self):
+        self.cancelled = True
+        with self.lock:
+            for pr in list(self.procs.values()):
+                try:
+                    if WINDOWS:   # 이 스윕이 띄운 프로세스와 그 자식(hbfsim.exe)만 종료
+                        subprocess.run(["taskkill", "/PID", str(pr.pid), "/T", "/F"], capture_output=True, timeout=30)
+                    else:
+                        os.killpg(pr.pid, signal.SIGTERM)   # 이 스윕이 띄운 프로세스 그룹(PID)만 종료
+                except (ProcessLookupError, OSError, subprocess.SubprocessError):
+                    pass
+
+    def state(self):
+        pts = [{k: p.get(k) for k in ("i", "coord", "params", "status", "metrics", "error", "sec", "actual", "placement", "usage")} for p in self.points]
+        return {"id": self.id, "axes": self.axes, "spec": self.spec, "points": pts,
+                "started": self.started, "finished": self.finished, "cancelled": self.cancelled, "dir": str(self.dir)}
+
+    def _save(self):
+        with self.lock:
+            st = self.state()
+            (self.dir / "state.json").write_text(json.dumps(st, ensure_ascii=False))
+            try:
+                store_write(st, self.workers)
+            except OSError:
+                pass
+
+    def csv(self):
+        return csv_text(self.points)
+
+
+def csv_text(points):
+    """점 목록 → CSV (실행 중 스윕과 저장소 기록이 같은 형식)."""
+    if True:
+        f = io.StringIO(); w = csv.writer(f)
+        pk = list(PARAMS); mk = [m for m, _ in METRICS]
+        w.writerow(["point", "status"] + pk + ["hbf_capacity_gib_actual"] + mk + ["erase_hist", "sec", "error"])
+        for p in points:
+            m = p["metrics"] or {}
+            w.writerow([p["i"], p["status"]] + [(p.get("params") or {}).get(k) for k in pk] + [(p.get("actual") or {}).get("hbf_capacity_gib_actual")]
+                       + [m.get(k) for k in mk] + [json.dumps(m.get("erase_hist")) if m else "", p.get("sec"), p.get("error") or ""])
+        return f.getvalue()
+
+
+def model_id(fname):
+    try:
+        d = json.loads((SERVELOOP / "models" / fname).read_text())
+        if isinstance(d.get("model"), dict) and isinstance(d["model"].get("name"), str):
+            return d["model"]["name"]
+        for k in ("model_id", "id", "name"):
+            if isinstance(d.get(k), str):
+                return d[k]
+    except Exception:
+        pass
+    return re.sub(r"[^a-z0-9]+", "_", fname.split(".")[0].lower())
+
+
+def is_moe(fname):
+    try:
+        d = json.loads((SERVELOOP / "models" / fname).read_text())
+        return "moe" in json.dumps(d.get("model", {}).get("architecture", "")) or "moe" in json.dumps(d.get("architecture", ""))[:2000].lower()
+    except Exception:
+        return False
+
+
+
+# ---- 결과 저장소 -----------------------------------------------------------------
+# 기록 하나 = 기기 하나에서 돌린 스윕 하나. store/<기기>/<스윕id>.json, 다른 기기 기록은 가져오기로 같은 구조에 쌓는다.
+# 같은 실험(기기·병렬 수 제외한 설정이 같음)은 experiment_key가 같아 기기끼리 비교할 수 있다.
+DEVICE = None
+_MACHINE = None
+
+
+WINDOWS = os.name == "nt"
+
+
+def win_usage(pr):
+    """Windows: 끝난 하위 프로세스의 CPU 시간(초)과 최대 작업 집합(MB). 못 읽으면 (0, 0)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        h = wintypes.HANDLE(int(pr._handle))
+        ft = [wintypes.FILETIME() for _ in range(4)]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        cpu = 0.0
+        if k32.GetProcessTimes(h, *[ctypes.byref(f) for f in ft]):
+            t = lambda f: ((f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7
+            cpu = t(ft[2]) + t(ft[3])                      # 커널 + 사용자
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + \
+                       [(n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                                                         "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                                                         "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+        m = PMC(); m.cb = ctypes.sizeof(PMC)
+        rss = m.PeakWorkingSetSize / (1024 * 1024) if k32.K32GetProcessMemoryInfo(h, ctypes.byref(m), m.cb) else 0.0
+        return cpu, rss
+    except Exception:
+        return 0.0, 0.0
+
+
+def _win_memory():
+    try:
+        import ctypes
+        class MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
+                       [(n, ctypes.c_ulonglong) for n in ("ullTotalPhys", "ullAvailPhys", "ullTotalPageFile",
+                                                            "ullAvailPageFile", "ullTotalVirtual", "ullAvailVirtual",
+                                                            "ullAvailExtendedVirtual")]
+        st = MS(); st.dwLength = ctypes.sizeof(MS)
+        return int(st.ullTotalPhys) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)) else None
+    except Exception:
+        return None
+
+
+def _sh(cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        return ""
+
+
+def machine_info():
+    global _MACHINE
+    if _MACHINE is None:
+        cpu, mem = platform.processor() or platform.machine(), None
+        if sys.platform == "darwin":
+            cpu = _sh(["sysctl", "-n", "machdep.cpu.brand_string"]) or cpu
+            m = _sh(["sysctl", "-n", "hw.memsize"]); mem = int(m) if m.isdigit() else None
+            model = _sh(["sysctl", "-n", "hw.model"])
+        elif WINDOWS:
+            mem, model = _win_memory(), ""
+            cpu = os.environ.get("PROCESSOR_IDENTIFIER") or cpu
+        else:
+            try:
+                for line in open("/proc/cpuinfo"):
+                    if line.lower().startswith(("model name", "cpu model")):
+                        cpu = line.split(":", 1)[1].strip(); break
+                for line in open("/proc/meminfo"):
+                    if line.startswith("MemTotal"):
+                        mem = int(line.split()[1]) * 1024; break
+            except OSError:
+                pass
+            model = "linux-vm" if os.path.exists("/proc/device-tree") or os.path.exists("/sys/hypervisor") else ""
+        _MACHINE = {"device": DEVICE, "hostname": socket.gethostname(), "os": f"{platform.system()} {platform.release()}",
+                    "arch": platform.machine(), "cpu": cpu, "cpus": os.cpu_count(), "memory_gb": round(mem / 1e9, 1) if mem else None,
+                    "hw_model": model, "python": platform.python_version()}
+    return _MACHINE
+
+
+def engine_versions():
+    sim_repo = SIMULATOR.parent.parent
+    g = lambda d: _sh(["git", "-C", str(d), "rev-parse", "--short", "HEAD"])
+    return {"app": APP_VERSION, "serveloop": g(SERVELOOP), "hbfsim": g(sim_repo)}
+
+
+def experiment_key(spec, axes):
+    keep = {k: v for k, v in spec.items() if k != "workers"}
+    return hashlib.sha256(json.dumps({"spec": keep, "axes": axes}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def store_write(st, workers):
+    """진행 중에도 덮어써서 최신 상태 유지. 끝난 기록만 'final'."""
+    pts = st["points"]
+    secs = [p["sec"] for p in pts if p.get("sec") is not None]
+    cpu = [p["usage"]["cpu_s"] for p in pts if p.get("usage")]
+    rec = {"schema": "hbfsweep.record/1", "device": DEVICE, "machine": machine_info(), "engines": engine_versions(),
+           "id": st["id"], "experiment_key": experiment_key(st["spec"], st["axes"]),
+           "spec": st["spec"], "axes": st["axes"], "workers": workers,
+           "started": st["started"], "finished": st["finished"], "final": st["finished"] is not None,
+           "wall_s": round((st["finished"] or time.time()) - st["started"], 1),
+           "counts": {k: sum(p["status"] == k for p in pts) for k in ("done", "failed", "invalid", "cancelled", "running", "queued")},
+           "point_sec_sum": round(sum(secs), 1), "point_sec_mean": round(sum(secs) / len(secs), 1) if secs else None,
+           "cpu_s_sum": round(sum(cpu), 1), "points": pts}
+    d = STORE / DEVICE
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f".{st['id']}.tmp"
+    tmp.write_text(json.dumps(rec, ensure_ascii=False))
+    tmp.replace(d / f"{st['id']}.json")
+
+
+def store_list():
+    out = []
+    for f in sorted(STORE.glob("*/*.json")):
+        try:
+            r = json.loads(f.read_text())
+        except Exception:
+            continue
+        sp = r.get("spec", {})
+        out.append({"device": r.get("device"), "id": r.get("id"), "experiment_key": r.get("experiment_key"),
+                    "started": r.get("started"), "final": r.get("final"), "wall_s": r.get("wall_s"), "workers": r.get("workers"),
+                    "counts": r.get("counts"), "point_sec_mean": r.get("point_sec_mean"), "cpu_s_sum": r.get("cpu_s_sum"),
+                    "cpu": (r.get("machine") or {}).get("cpu"), "cpus": (r.get("machine") or {}).get("cpus"),
+                    "model": sp.get("model"), "mode": "기본" if sp.get("mode") == "basic" else "개발자",
+                    "config": sp.get("basic_label") or sp.get("policy"), "request_mode": sp.get("request_mode"),
+                    "workload": sp.get("workload"), "axes": [(a["param"], len(a["values"])) for a in r.get("axes", [])],
+                    "engines": r.get("engines"), "name": series_name(r), "sim_cost": sp.get("sim_cost"),
+                    "x_param": (r.get("axes") or [{}])[0].get("param") if len(r.get("axes") or []) == 1 else None})
+    out.sort(key=lambda x: x["started"] or 0, reverse=True)
+    return out
+
+
+def series_name(r):
+    sp = r.get("spec", {})
+    kind = {"snapshot": "스냅샷", "full": "전체", "simple": "간단", "engine": "엔진 " + str(sp.get("scenario", ""))}.get(sp.get("request_mode"), "")
+    cost = {"fast": "빠름", "normal": "보통", "precise": "정밀"}.get(sp.get("sim_cost"), "")
+    parts = [(sp.get("model") or "").replace(".json", "").replace("-kv-bf16", ""), sp.get("basic_label") or sp.get("policy"),
+             sp.get("workload"), f"{kind}{'·' + cost if cost else ''}", r.get("device")]
+    return " · ".join(p for p in parts if p)
+
+
+def store_read(device, sid):
+    f = STORE / re.sub(r"[^A-Za-z0-9._-]", "_", device) / (re.sub(r"[^A-Za-z0-9._-]", "_", sid) + ".json")
+    return json.loads(f.read_text()) if f.is_file() else None
+
+
+def store_import(doc):
+    """다른 기기 기록 가져오기: 기록 하나 또는 {"records": [...]} 묶음. 이미 있는 기록은 덮어쓰지 않음."""
+    recs = doc.get("records") if isinstance(doc, dict) and "records" in doc else [doc]
+    added, skipped = 0, 0
+    for r in recs:
+        if not isinstance(r, dict) or r.get("schema") != "hbfsweep.record/1" or not r.get("device") or not r.get("id"):
+            skipped += 1; continue
+        d = STORE / re.sub(r"[^A-Za-z0-9._-]", "_", r["device"])
+        f = d / (re.sub(r"[^A-Za-z0-9._-]", "_", r["id"]) + ".json")
+        if f.exists():
+            skipped += 1; continue
+        d.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(r, ensure_ascii=False)); added += 1
+    return {"added": added, "skipped": skipped}
+
+SWEEPS = {}
+QUEUE = UPD = SERVER = None         # main()에서 만듦
+RESTART = False
+
+
+# ---- 0.8.0: 대기열 · 업데이트 -------------------------------------------------------
+def clamp_workers(body):
+    return max(1, min(int(body.get("workers") or ARGS.workers), ARGS.max_workers))
+
+
+def running_sweeps():
+    return [s for s in list(SWEEPS.values()) if not s.finished]
+
+
+def spec_label(s):
+    """화면에 보일 작업 이름: 모델 · 구성 · 종류 · 스윕 축."""
+    sp = s.spec
+    kind = {"snapshot": "스냅샷", "full": "전체", "simple": "간단", "engine": "엔진 " + str(sp.get("scenario", ""))}.get(sp.get("request_mode"), "")
+    if sp.get("request_mode") == "simple":
+        rq = sp.get("requests") or {}; kind += f" {rq.get('count')}요청 {rq.get('prompt')}/{rq.get('output')}"
+    cost = {"fast": "빠름", "normal": "보통", "precise": "정밀"}.get(sp.get("sim_cost"), "") if sp.get("request_mode") != "simple" else ""
+    ax = [f"{PARAMS[a['param']]['label'] if a['param'] in PARAMS else a['param']} {a['values'][0]:g}~{a['values'][-1]:g} ({len(a['values'])})" for a in s.axes]
+    parts = [str(sp.get("model") or "").replace(".json", "").replace("-kv-bf16", ""), sp.get("basic_label") or sp.get("policy"),
+             kind + ("·" + cost if cost else ""), None if sp.get("request_mode") == "simple" else sp.get("workload"), " × ".join(ax)]
+    return " · ".join(str(p) for p in parts if p)
+
+
+CHECK_LOCK = threading.Lock()
+
+
+def queue_check(spec):
+    """대기열에 넣기 전 검사: 실제 시작과 같은 코드로 임시 폴더에 만들어 봄 (실행은 안 함)."""
+    with CHECK_LOCK:
+        return _queue_check(spec)
+
+
+def _queue_check(spec):
+    if str(spec.get("model")) not in {p.name for p in (SERVELOOP / "models").glob("*.json")}:
+        raise ValueError(f"없는 모델: {spec.get('model')}")
+    w = clamp_workers(spec); before = set(Path(tempfile.gettempdir()).glob("hbfsweep_check_*")); s = None
+    try:
+        s = Sweep(spec, w, dry=True)
+        ok = sum(p["status"] == "queued" for p in s.points)
+        if not ok:
+            raise ValueError("실행할 수 있는 점이 없음: " + str(next((p["error"] for p in s.points if p.get("error")), "")))
+        return spec_label(s), ok, w
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"설정이 빠졌거나 형식이 다름: {e}") from None
+    finally:
+        for d in ([s.dir.parent] if s else [x for x in Path(tempfile.gettempdir()).glob("hbfsweep_check_*") if x not in before]):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def queue_launch(spec):
+    s = Sweep(spec, clamp_workers(spec))
+    SWEEPS[s.id] = s
+    return s.id
+
+
+def queue_view():
+    v = QUEUE.view()
+    def st(s):
+        c = lambda k: sum(p["status"] == k for p in s.points)
+        return {"id": s.id, "label": spec_label(s), "total": len(s.points), "done": c("done"), "failed": c("failed") + c("invalid"),
+                "cancelled": s.cancelled, "started": s.started, "finished": s.finished}
+    v["running"] = [st(s) for s in running_sweeps()]
+    v["history"] = [{**h, "sweep": st(SWEEPS[h["id"]]) if h.get("id") in SWEEPS else None} for h in v["history"]]
+    v["updating"] = bool(UPD.st["applying"])
+    return v
+
+
+def request_restart():
+    """업데이트 적용 뒤 앱 다시 시작. Windows는 start.ps1이 다시 띄워 줄 때만 가능."""
+    global RESTART
+    if WINDOWS and os.environ.get("HBFSWEEP_SUPERVISED") != "1":
+        return False
+    RESTART = True
+    threading.Timer(1.5, SERVER.shutdown).start()
+    return True
+
+
+class Past(Sweep):
+    """재시작 전 스윕: runs/<id>/state.json 에서 읽기만 함."""
+    def __init__(self, st):
+        self.id, self.axes, self.spec, self.points = st["id"], st["axes"], st["spec"], st["points"]
+        self.started, self.finished, self.cancelled = st["started"], st["finished"] or st["started"], st["cancelled"]
+        self.dir, self.lock, self.procs, self.basic = RUNS / st["id"], threading.Lock(), {}, not st["axes"]
+        for p in self.points:   # 재시작 때 끊긴 점 표시
+            if p["status"] in ("queued", "running"):
+                p["status"], p["error"] = "cancelled", "서버 재시작으로 중단"
+
+    def cancel(self):
+        pass
+
+
+def load_past():
+    for f in sorted(RUNS.glob("*/state.json")):
+        try:
+            st = json.loads(f.read_text())
+            SWEEPS.setdefault(st["id"], Past(st))
+        except Exception:
+            pass
+
+
+RAW_FILES = ("system.cfg", "cmds.txt", "placement.json", "metrics.json", *counts.COUNT_FILES,
+             "summary.json", "run.err", "reference.err")
+
+
+def _name_unit(label, unit=""):
+    m = re.match(r"^(.*?)\s*\(([^)]*)\)\s*$", label.strip())
+    if m and not unit:
+        parts = [x.strip() for x in m.group(2).split(",")]
+        name = m.group(1).strip() + (f" ({', '.join(parts[1:])})" if len(parts) > 1 else "")
+        return name, parts[0]
+    return label.strip(), unit
+
+
+def origin_text(st, metrics):
+    """Origin 가져오기용 탭 구분 텍스트: 1행 Long Name, 2행 Units, 3행 Comments, 그다음 데이터 (UTF-8 BOM)."""
+    names = dict(METRICS)
+    axes = [a["param"] for a in st.get("axes", [])]
+    ms = [m for m in metrics if m in names]
+    cols = [(f"x:{a}", *_name_unit(PARAMS[a]["label"], PARAMS[a]["unit"])) if a in PARAMS else (f"x:{a}", a, "") for a in axes]
+    cols += [(m, *_name_unit(names[m])) for m in ms]
+    sp = st.get("spec", {})
+    note = " · ".join(str(x) for x in (st.get("id"), st.get("device"), str(sp.get("model") or "").replace(".json", ""), sp.get("basic_label") or sp.get("policy"),
+                                         sp.get("workload"), sp.get("request_mode")) if x)
+    rows = ["\t".join(c[1] for c in cols), "\t".join(c[2] for c in cols), "\t".join([note] + [""] * (len(cols) - 1))]
+    for p in st.get("points", []):
+        m = p.get("metrics") or {}
+        if p.get("status") != "done":
+            continue
+        vals = [(p.get("params") or {}).get(a) for a in axes] + [m.get(k) for k in ms]
+        rows.append("\t".join("" if v is None else (f"{v:.10g}" if isinstance(v, float) else str(v)) for v in vals))
+    return "\ufeff" + "\r\n".join(rows) + "\r\n"
+
+
+def raw_points(sid):
+    """이 기기에서 돈 스윕의 원본 파일 목록 [(폴더 이름, [파일 경로…])]: _sweep(스윕 공통) + 점마다."""
+    run = RUNS / sid
+    if not run.is_dir():
+        return []
+    out = [("_sweep", [run / f for f in ("run-config.json", "requests.json", "sweep.json", "state.json") if (run / f).is_file()])]
+    for d in sorted(run.glob("p[0-9][0-9][0-9]")):
+        out.append((d.name, [d / f for f in RAW_FILES if (d / f).is_file()] + sorted((d / "out").glob("*/result.json"))))
+    return [x for x in out if x[1]]
+
+
+def state_of(q):
+    """?id=스윕id[&device=기기]: 이 서버에서 돈 스윕이면 그 상태, 아니면 결과 저장소 기록 (내보내기용)."""
+    sid = q.get("id", [""])[0]; dev = q.get("device", [""])[0]
+    s = SWEEPS.get(sid)
+    if s and (not dev or dev == DEVICE):
+        return s.state(), s
+    r = store_read(dev or DEVICE, sid) if sid else None
+    return (r, None) if r else (None, None)
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        b = body if isinstance(body, bytes) else body.encode()
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False))
+
+    def do_GET(self):
+        u = urlparse(self.path); q = parse_qs(u.query)
+        if u.path == "/favicon.ico":   # 브라우저 자동 요청: 404 콘솔 오류 방지
+            return self._send(200, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#2f5fb3"/></svg>', "image/svg+xml")
+        if u.path == "/":
+            return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if u.path == "/api/meta":
+            models = sorted(p.name for p in (SERVELOOP / "models").glob("*.json"))
+            return self._json({"params": PARAMS, "metrics": METRICS, "models": models,
+                               "model_ids": {m: model_id(m) for m in models}, "moe": {m: is_moe(m) for m in models},
+                               "policies": POLICIES, "request_modes": REQUEST_MODES, "device": DEVICE, "app_version": APP_VERSION, "workloads": WORKLOADS, "paper_gpu": PAPER_GPU,
+                               "basic_modes": BASIC_MODES, "basic_sweep": list(BASIC_SWEEP), "engine_scenarios": ENGINE_SCENARIOS, "reference_ok": REFERENCE.exists(), "page_counts_ok": COUNT_SIM.exists() and COUNT_REF.exists(), "sim_costs": SIM_COSTS, "kv_margin": KV_MARGIN,
+                               "base_cfg": str(BASE_CFG), "simulator": str(SIMULATOR), "cpus": os.cpu_count(),
+                               "workers": ARGS.workers, "sweeps": sorted(SWEEPS, reverse=True)})
+        if u.path == "/api/queue":
+            return self._json(queue_view())
+        if u.path == "/api/update":
+            return self._json(UPD.view())
+        if u.path == "/api/sweep":
+            s = SWEEPS.get(q.get("id", [""])[0])
+            return self._json(s.state()) if s else self._json({"error": "없음"}, 404)
+        if u.path == "/api/plot.svg":
+            st, s = state_of(q); mk = q.get("metric", ["tpot_ms"])[0]
+            ml = dict(METRICS).get(mk)
+            if not st or not ml or not st.get("axes"):
+                return self._json({"error": "스윕 id/결과값 확인 (기본 실행은 그래프 없음)"}, 400)
+            svg = plot.render(st, mk, ml.strip(" └"), PARAMS)
+            if s:
+                try:
+                    (s.dir / f"plot_{mk}.svg").write_text(svg)
+                except OSError:
+                    pass
+            return self._send(200, svg, "image/svg+xml; charset=utf-8")
+        if u.path == "/api/plot_grid.svg":
+            # 0.6.3: 고른 결과값 그래프들을 화면 배치(cols)대로 한 장에
+            st, _ = state_of(q); md = dict(METRICS)
+            mks = [m for m in q.get("metrics", [""])[0].split(",") if m in md]
+            if not st or not st.get("axes") or not mks:
+                return self._json({"error": "스윕 id/결과값 확인 (기본 실행은 그래프 없음)"}, 400)
+            try:
+                cols = int(q.get("cols", ["2"])[0])
+            except ValueError:
+                cols = 2
+            svg = plot.render_grid([plot.render(st, m, md[m].strip(" └"), PARAMS) for m in mks], cols,
+                                   title=f'{series_name({**st, "device": q.get("device", [DEVICE])[0] or DEVICE})} · {st.get("id", "")}')
+            return self._send(200, svg, "image/svg+xml; charset=utf-8")
+        if u.path == "/api/export/settings":
+            return self._json({"dir": str(export.current_dir()), "default": str(export.default_dir()), "home": str(Path.home()), "device": DEVICE})
+        if u.path == "/api/plot_overlay.svg":
+            # recs = "기기:스윕id,기기:스윕id", names = JSON 목록(선택), metric
+            mk = q.get("metric", ["tpot_decode_ms"])[0]; ml = dict(METRICS).get(mk)
+            refs = [r.split(":", 1) for r in q.get("recs", [""])[0].split(",") if ":" in r]
+            try:
+                names = json.loads(q.get("names", ["[]"])[0]) or []
+            except ValueError:
+                names = []
+            series = []
+            for i, (dev, sid) in enumerate(refs):
+                r = store_read(dev, sid)
+                if not r:
+                    return self._json({"error": f"기록 없음: {dev}:{sid}"}, 404)
+                series.append((names[i] if i < len(names) and names[i] else series_name(r), r))
+            if not ml:
+                return self._json({"error": "알 수 없는 결과값"}, 400)
+            try:
+                svg = plot.render_overlay(series, mk, ml.strip(" └"), PARAMS)
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            return self._send(200, svg, "image/svg+xml; charset=utf-8")
+        if u.path == "/api/store":
+            return self._json({"device": DEVICE, "machine": machine_info(), "records": store_list()})
+        if u.path == "/api/store/record":
+            r = store_read(q.get("device", [""])[0], q.get("id", [""])[0])
+            return self._json(r) if r else self._json({"error": "없음"}, 404)
+        if u.path == "/api/store/export":
+            dev = q.get("device", [None])[0]
+            recs = [json.loads(f.read_text()) for f in sorted(STORE.glob(f"{dev or '*'}/*.json"))]
+            body = json.dumps({"schema": "hbfsweep.store_export/1", "exported_by": DEVICE, "exported_at": time.time(),
+                               "records": recs}, ensure_ascii=False)
+            return self._send(200, body, "application/json; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="hbfsweep_store_{dev or "all"}_{DEVICE}_{time.strftime("%Y%m%d-%H%M")}.json"'})
+        if u.path == "/api/origin.txt":
+            st, _ = state_of(q)
+            if not st:
+                return self._json({"error": "없음"}, 404)
+            ms = [m for m in q.get("metrics", [""])[0].split(",") if m]
+            return self._send(200, origin_text(st, ms), "text/plain; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}_origin.txt"'})
+        if u.path == "/api/raw.zip":
+            st, _ = state_of(q)
+            pts = raw_points(st["id"]) if st else []
+            if not pts:
+                return self._json({"error": "원본 파일은 스윕을 돌린 기기에만 있음 (가져온 기록은 원본 없음)"}, 404)
+            return self._send(200, export.raw_zip(pts, st["id"]), "application/zip",
+                              {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}_raw.zip"'})
+        if u.path == "/api/counts.zip":            # 0.7.11: 읽기·쓰기·지우기 횟수 파일만 (p 없으면 모든 점)
+            st, _ = state_of(q); p = q.get("p", [""])[0]
+            if p and not re.fullmatch(r"p\d{3}", p):
+                return self._json({"error": "점 이름이 잘못됨"}, 400)
+            pts = [(n, [f for f in fs if f.name in counts.COUNT_FILES]) for n, fs in (raw_points(st["id"]) if st else []) if not p or n == p]
+            pts = [x for x in pts if x[1]]
+            if not pts:
+                return self._json({"error": "횟수 파일 없음 ('횟수 기록'을 켜고 이 기기에서 돈 스윕만)"}, 404)
+            return self._send(200, export.raw_zip(pts, st["id"]), "application/zip",
+                              {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}{"_" + p if p else ""}_counts.zip"'})
+        if u.path == "/api/pointfile":
+            st, _ = state_of(q)
+            f = q.get("f", [""])[0]; p = q.get("p", [""])[0]
+            if not st or f not in RAW_FILES or not re.fullmatch(r"p\d{3}", p):
+                return self._json({"error": "없음"}, 404)
+            path = RUNS / st["id"] / p / f
+            if not path.is_file():
+                return self._json({"error": "파일 없음 (이 기기에서 돈 스윕만)"}, 404)
+            ctype = "text/csv; charset=utf-8" if f.endswith(".csv") else "text/plain; charset=utf-8"
+            return self._send(200, path.read_bytes(), ctype, {"Content-Disposition": f'attachment; filename="{st["id"]}_{p}_{f}"'})
+        if u.path == "/api/csv":
+            st, _ = state_of(q)
+            if not st:
+                return self._json({"error": "없음"}, 404)
+            return self._send(200, csv_text(st["points"]), "text/csv; charset=utf-8", {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}.csv"'})
+        self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.startswith(("/api/queue/", "/api/update/")):
+            if self.headers.get("X-HBFSweep") != "1":      # 다른 웹사이트가 몰래 부르지 못하게 (이 화면만 보내는 머리글)
+                return self._json({"error": "허용되지 않은 요청"}, 403)
+            try:
+                if self.path == "/api/queue/add":
+                    return self._json(QUEUE.add(body))
+                if self.path == "/api/queue/op":
+                    QUEUE.op(body.get("op"), body.get("qid")); return self._json(queue_view())
+                if self.path == "/api/update/check":
+                    threading.Thread(target=UPD.check, args=(bool(body.get("interactive")),), daemon=True).start()
+                    return self._json({"ok": True})
+                if self.path == "/api/update/apply":
+                    UPD.apply(); return self._json({"ok": True})
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)[:500]}, 400)
+            return self._json({"error": "not found"}, 404)
+        if self.path == "/api/start":
+            if UPD.st["applying"]:
+                return self._json({"error": "업데이트를 적용하는 중: 다시 시작된 뒤 실행하세요"}, 409)
+            try:
+                w = max(1, min(int(body.get("workers", ARGS.workers)), ARGS.max_workers))
+                s = Sweep(body, w)
+            except (ValueError, KeyError) as e:
+                return self._json({"error": str(e)}, 400)
+            SWEEPS[s.id] = s
+            return self._json({"id": s.id})
+        if self.path == "/api/check":
+            try:
+                return self._json(check_memory(body))
+            except Exception as e:  # noqa
+                return self._json({"level": "skip", "msg": "점검 실패: " + str(e)[:300]})
+        if self.path == "/api/store/import":
+            try:
+                return self._json(store_import(body))
+            except Exception as e:  # noqa
+                return self._json({"error": str(e)}, 400)
+        if self.path == "/api/export/settings":
+            try:
+                return self._json({"dir": str(export.save_settings(body.get("dir")))})
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)}, 400)
+        if self.path == "/api/pdf":   # 브라우저로 받기: 그린 JPEG → PDF
+            try:
+                if "jpeg_b64" not in body:
+                    raise ValueError("jpeg_b64 없음")
+                return self._send(200, export.decode(body), "application/pdf")
+            except (ValueError, TypeError) as e:
+                return self._json({"error": str(e)}, 400)
+        if self.path == "/api/export_raw":
+            try:
+                st, _ = state_of({"id": [body.get("id", "")], "device": [body.get("device", "")]})
+                pts = raw_points(st["id"]) if st else []
+                if not pts:
+                    raise ValueError("원본 파일은 스윕을 돌린 기기에만 있음 (가져온 기록은 원본 없음)")
+                return self._json(export.write_raw(body, pts, st["id"]))
+            except (ValueError, OSError, TypeError) as e:
+                return self._json({"error": str(e)[:400]}, 400)
+        if self.path == "/api/export":
+            try:
+                return self._json(export.write(body))
+            except (ValueError, OSError, TypeError) as e:
+                return self._json({"error": str(e)[:400]}, 400)
+        if self.path == "/api/cancel":
+            s = SWEEPS.get(body.get("id"))
+            if s:
+                s.cancel()
+            return self._json({"ok": bool(s)})
+        self._json({"error": "not found"}, 404)
+
+
+# ---- 실행 전 메모리 점검: 선택한 설정에서 KV가 HBM에 들어가는지 ----------------------------
+CHECK_CACHE = {}
+
+
+def _place_numbers(model, ov, base_text, policy, kv_tokens):
+    """paper_place.py로 HBM 가용·가중치·KV 수치를 얻는다 (설정 해시로 캐시)."""
+    key = hashlib.sha256(json.dumps([model, ov, base_text, policy, kv_tokens], sort_keys=True).encode()).hexdigest()
+    if key in CHECK_CACHE:
+        return CHECK_CACHE[key]
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        write_cfg(Path(td) / "system.cfg", ov, base_text)
+        r = subprocess.run([sys.executable, str(HERE / "paper_place.py"), "--model", str(SERVELOOP / "models" / model),
+                            "--system", str(Path(td) / "system.cfg"), "--simulator", str(SIMULATOR), "--policy", policy,
+                            "--kv-budget-tokens", str(kv_tokens), "--margin", "1", "--out", str(Path(td) / "p.json")],
+                           cwd=str(SERVELOOP), env={**os.environ, "PYTHONPATH": str(SERVELOOP)}, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise ValueError("배치 계산 실패: " + (r.stderr.strip().splitlines() or ["?"])[-1][:300])
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    CHECK_CACHE[key] = out
+    return out
+
+
+def check_memory(body):
+    """화면 경고용. level: danger(HBM 넘침) / info(전부 HBM에 들어감 → HBF 스윕 평평) / ok / skip."""
+    spec = json.loads(json.dumps(body))
+    kind = spec.get("request_mode") or "snapshot"
+    model = spec.get("model")
+    if not model:
+        return {"level": "skip"}
+    if kind == "engine":
+        return {"level": "skip", "msg": "엔진 단독: 데이터 위치는 시나리오가 정함 (HBM 넘침 없음)"}
+    tmpl = []
+    if spec.get("mode") == "basic":
+        bm = next((b for b in BASIC_MODES if b["id"] == spec.get("basic_mode")), None)
+        if not bm:
+            return {"level": "skip"}
+        policy = bm["policy"]
+        base_text = (SERVELOOP / "configs/systems" / bm["system"]).read_text()
+        ov = overlay_kv(bm.get("overlays", [])); ov.update(bm.get("overrides", {}))
+        tmpl.append(({k: str(v) for k, v in ov.items()}, base_text, ""))
+    else:
+        policy = spec.get("policy") or "kv-first"
+        base_text = BASE_CFG.read_text(); base_kv = cfg_kv(base_text); l2p = overlay_kv([L2P])
+        fixed = {k: float((spec.get("fixed") or {}).get(k, v["default"])) for k, v in PARAMS.items()}
+        axes = []
+        for a in spec.get("axes") or []:
+            if a and a.get("param") in PARAMS:
+                try:
+                    vs = axis_values(a)
+                except Exception:  # noqa
+                    continue
+                axes.append((a["param"], sorted({vs[0], vs[-1]})))
+        for combo in itertools.product(*[v for _, v in axes]) if axes else [()]:
+            p = dict(fixed)
+            for (k, _), v in zip(axes, combo):
+                p[k] = v
+            try:
+                ov, _ = build_overrides(p, base_kv)
+            except ValueError:
+                continue
+            tmpl.append(({**l2p, **ov}, base_text, ", ".join(f"{PARAMS[k]['label']} {v:g}" for (k, _), v in zip(axes, combo))))
+    if policy in globals().get("KV_IN_HBF_POLICIES", ()):
+        return {"level": "skip", "msg": "연구 배치: KV를 HBF에 둠 (HBM 넘침 없음)"}
+    if kind in ("snapshot", "full"):
+        w = WORKLOADS.get(spec.get("workload") or "balanced")
+        if not w:
+            return {"level": "skip"}
+        kv_tokens, who = PAPER_BATCH * (w["prompt"] + w["output"] // 2), "동시 32 시퀀스 KV(정상 상태 평균 문맥)"
+    else:
+        rq = spec.get("requests") or {}
+        try:
+            kv_tokens = int(rq["count"]) * (int(float(rq["prompt"])) + int(float(rq["output"])))
+        except (KeyError, ValueError):
+            return {"level": "skip"}
+        who = "전체 요청 KV"
+    worst = None
+    for ov, base_text, label in tmpl:
+        n = _place_numbers(model, ov, base_text, "kv-first", kv_tokens)
+        kv = kv_tokens * n["kv_bytes_per_token"]
+        r = {"kv": kv, "usable": n["hbm_usable"], "weights": n["weights_total"], "label": label}
+        if worst is None or kv - r["usable"] > worst["kv"] - worst["usable"]:
+            worst = r
+    if worst is None:
+        return {"level": "skip"}
+    g = lambda b: f"{b / GiB:.1f} GiB"
+    at = f" ({worst['label']})" if worst["label"] else ""
+    if worst["kv"] > worst["usable"]:
+        what = {"snapshot": "스냅샷은 선점 때문에 실패합니다", "full": "전체 구동은 선점·재계산이 생기고 KV→HBF는 상류 오류로 실패할 수 있습니다",
+                "simple": "선점·재계산이 생깁니다"}.get(kind, "")
+        return {"level": "danger", "msg": f"HBM 넘침{at}: {who} {g(worst['kv'])} > HBM 가용 {g(worst['usable'])}. {what}. "
+                                          "논문은 넘친 KV를 HBF에 두지만 ServeLoop 원본은 못 함 → HBM 큰 구성, 작은 모델, 엔진 단독, 연구판.",
+                "kv_gib": worst["kv"] / GiB, "hbm_usable_gib": worst["usable"] / GiB}
+    if worst["kv"] + worst["weights"] <= worst["usable"]:
+        return {"level": "info", "msg": f"가중치 {g(worst['weights'])} + KV {g(worst['kv'])}가 HBM 가용 {g(worst['usable'])}에 다 들어감{at}: "
+                                        "HBF를 안 읽어 tR·tPROG·HBF 에너지 스윕은 평평하게 나옵니다.",
+                "kv_gib": worst["kv"] / GiB, "hbm_usable_gib": worst["usable"] / GiB}
+    return {"level": "ok", "msg": f"KV {g(worst['kv'])} ≤ HBM 가용 {g(worst['usable'])}, 가중치 중 약 {g(worst['kv'] + worst['weights'] - worst['usable'])}는 HBF에서 읽음{at}.",
+            "kv_gib": worst["kv"] / GiB, "hbm_usable_gib": worst["usable"] / GiB}
+
+
+def main():
+    global ARGS
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8781)
+    ap.add_argument("--workers", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
+    ap.add_argument("--max-workers", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--device", default=os.environ.get("HBFSWEEP_DEVICE") or socket.gethostname().split(".")[0],
+                    help="결과 저장소에 남길 기기 이름 (예: lab-mac, laptop, win-desktop)")
+    ARGS = ap.parse_args()
+    global DEVICE
+    DEVICE = re.sub(r"[^A-Za-z0-9._-]", "_", ARGS.device)
+    for p, what in ((SERVELOOP, "ServeLoop"), (SIMULATOR, "HBFSim 실행 파일"), (BASE_CFG, "기본 시스템 cfg")):
+        if not p.exists():
+            sys.exit(f"{what} 없음: {p}  (HBFSWEEP_SERVELOOP / HBFSWEEP_SIMULATOR / HBFSWEEP_BASE_CFG 로 지정)")
+    RUNS.mkdir(exist_ok=True); STORE.mkdir(parents=True, exist_ok=True)
+    load_past()
+    print(f"hbfsweep {APP_VERSION}: http://{ARGS.host}:{ARGS.port}  device={DEVICE}  workers={ARGS.workers}  store={STORE}")
+    import socket as _sock
+    with _sock.socket() as _s:                      # 0.7.2: 같은 포트에 다른 서버가 있으면(주소만 달라 둘 다 뜨는 경우 포함) 멈춤
+        _s.settimeout(1)
+        if _s.connect_ex(("127.0.0.1", ARGS.port)) == 0:
+            sys.exit(f"포트 {ARGS.port}을(를) 이미 다른 프로그램(또는 다른 HBFSweep)이 쓰고 있습니다. 다른 포트로: ./start.sh \"\" 8795")
+    global QUEUE, UPD, SERVER
+    UPD = updater.Updater(APP_NAME, APP_VERSION, busy=lambda: bool(running_sweeps()) or bool(QUEUE.starting),
+                          before_restart=lambda: QUEUE.hold("update"), restart=request_restart)
+    QUEUE = jobqueue.JobQueue(HERE / "queue.json", queue_check, queue_launch,
+                              busy=lambda: bool(running_sweeps()) or UPD.st["applying"] or UPD.st["restart_needed"])
+    SERVER = ThreadingHTTPServer((ARGS.host, ARGS.port), H)
+    QUEUE.start(); UPD.start()
+    SERVER.serve_forever()
+    SERVER.server_close()
+    if RESTART:
+        print("업데이트 적용: 앱을 다시 시작합니다", flush=True)
+        if WINDOWS:
+            sys.exit(75)                    # start.ps1이 이 코드를 보고 다시 띄움
+        sys.stdout.flush(); sys.stderr.flush()
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HBFSweep 다운로드</title>
+<meta name="description" content="HBM과 HBF 구성을 바꿔 가며 LLM 추론 성능을 비교하는 시뮬레이션 앱. Windows와 Mac에서 한 번 설치하면 앱 안에서 업데이트됩니다.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232f5fb3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<style>
+:root{--paper:#f3f5f8;--card:#fff;--ink:#18202e;--sub:#566075;--line:#d5dbe5;--hbm:#2f5fb3;--hbf:#c2701c;--die:#26324a;--code:#e9edf4;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--paper:#12161f;--card:#1a202c;--ink:#e8ecf4;--sub:#a0abc0;--line:#313a4b;--hbm:#6f9bec;--hbf:#e59a4a;--die:#3a4966;--code:#232b3a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 "Pretendard",-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.w{max-width:980px;margin:0 auto;padding:0 24px}
+h1{font-size:clamp(38px,6.4vw,60px);line-height:1.08;letter-spacing:-.03em;margin:0 0 18px;font-weight:750}
+h2{font-size:25px;letter-spacing:-.015em;margin:0 0 18px;line-height:1.3}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 14px;max-width:62ch}
+a{color:var(--hbm)}
+section{padding:52px 0;border-top:1px solid var(--line)}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:48px;align-items:center;padding:72px 0 60px}
+.lead{font-size:18.5px;color:var(--sub)}
+.dl{display:inline-block;background:var(--hbm);color:#fff;text-decoration:none;font-weight:650;font-size:17px;padding:13px 24px;border-radius:7px;margin-top:8px}
+@media (prefers-color-scheme:dark){.dl{color:#0e1420}}
+.dl:hover{filter:brightness(1.08)}
+:focus-visible{outline:3px solid var(--hbf);outline-offset:3px}
+.meta{font-size:14px;color:var(--sub);margin-top:12px}
+.pkg{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
+.pkg svg{display:block;width:100%;height:auto}
+.st{transition:fill .25s}
+.cfg{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.cfg button,.os button{font:inherit;font-size:14px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer}
+.cfg button[aria-pressed=true],.os button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.key{font-size:14px;color:var(--sub);margin:12px 0 0;font-variant-numeric:tabular-nums}
+.key b{font-weight:650}.key .m{color:var(--hbm)}.key .f{color:var(--hbf)}
+.os{display:flex;gap:6px;margin-bottom:22px}
+ol{margin:0;padding:0;list-style:none;counter-reset:n}
+ol li{counter-increment:n;position:relative;padding:0 0 18px 42px;max-width:68ch}
+ol li:before{content:counter(n);position:absolute;left:0;top:1px;width:27px;height:27px;border:1.5px solid var(--ink);border-radius:50%;text-align:center;line-height:24px;font-size:14px;font-weight:650}
+code{background:var(--code);padding:2px 6px;border-radius:4px;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,"D2Coding",monospace}
+.tip{border-left:3px solid var(--hbf);padding:2px 0 2px 16px;color:var(--sub);font-size:15px;max-width:68ch;margin-top:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.two ul{margin:0;padding-left:20px}
+.rel{display:grid;grid-template-columns:130px 1fr;gap:8px 24px;padding:16px 0;border-top:1px solid var(--line)}
+.rel:first-of-type{border-top:0;padding-top:0}.rel b{display:block}.rel time{font-size:14px;color:var(--sub)}.rel ul{margin:0;padding-left:18px}
+footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color:var(--sub)}
+@media (max-width:760px){.hero{grid-template-columns:1fr;gap:32px;padding:44px 0 40px}.two{grid-template-columns:1fr;gap:24px}.rel{grid-template-columns:1fr}section{padding:40px 0}}
+@media (prefers-reduced-motion:reduce){.st{transition:none}}
+</style>
+</head>
+<body>
+<div class="w">
+<header class="hero">
+<div>
+<h1>HBFSweep</h1>
+<p class="lead">HBM과 HBF를 몇 개씩 쓸지, 읽기와 쓰기 속도가 얼마일지 바꿔 가며 LLM 추론 성능을 비교하는 시뮬레이션 앱입니다.</p>
+<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.1.zip">HBFSweep 0.8.1 받기</a>
+<div class="meta">2026-12-22 · ZIP 109 KB · Windows 10/11, Mac · 계정 필요 없음</div>
+</div>
+<div class="pkg">
+<svg viewBox="0 0 420 230" role="img" aria-label="GPU 양쪽에 메모리 스택 8개를 놓은 구성도"><rect x="1" y="1" width="418" height="228" rx="8" fill="none" stroke="var(--line)" stroke-width="2"/><rect x="130" y="22" width="160" height="186" rx="4" fill="var(--die)"/><text x="210" y="121" text-anchor="middle" fill="#fff" font-size="19" font-weight="650">GPU</text><g id="stacks"></g></svg>
+<div class="cfg" role="group" aria-label="메모리 구성"></div>
+<p class="key" id="key" aria-live="polite"></p>
+</div>
+</header>
+
+<section id="install">
+<h2>처음 설치</h2>
+<div class="os" role="tablist" aria-label="운영체제"><button role="tab" id="t-win" aria-controls="p-win" aria-selected="true">Windows</button><button role="tab" id="t-mac" aria-controls="p-mac" aria-selected="false">Mac</button></div>
+<div role="tabpanel" id="p-win" aria-labelledby="t-win">
+<ol>
+<li><h3>압축을 풉니다</h3>받은 ZIP을 <code>C:\</code>에 풀어 <code>C:\HBFSweep</code> 폴더가 되게 합니다. 한글이나 공백이 있는 경로에서는 설치가 실패할 수 있습니다.</li>
+<li><h3>설치 파일을 더블클릭합니다</h3><code>Install-HBFSweep.bat</code>을 실행합니다. Python, Git, 컴파일러가 없으면 하나씩 물어본 뒤 자동으로 설치합니다. 처음에는 10분 넘게 걸릴 수 있습니다.</li>
+<li><h3>바탕화면의 HBFSweep을 엽니다</h3>브라우저에 앱 화면이 열립니다. 함께 뜨는 검은 창을 닫으면 앱도 꺼집니다.</li>
+</ol>
+<div class="tip">"Windows의 PC 보호" 화면이 나오면 추가 정보 → 실행을 누릅니다.</div>
+</div>
+<div role="tabpanel" id="p-mac" aria-labelledby="t-mac" hidden>
+<ol>
+<li><h3>압축을 풉니다</h3>받은 ZIP을 더블클릭해 풀고, <code>HBFSweep</code> 폴더를 홈 폴더처럼 계속 둘 곳으로 옮깁니다.</li>
+<li><h3>설치 파일을 더블클릭합니다</h3><code>Install HBFSweep.command</code>를 실행합니다. 없는 도구는 물어본 뒤 설치하고 엔진을 빌드합니다.</li>
+<li><h3>앱을 엽니다</h3><code>HBFSweep.command</code>를 더블클릭하면 브라우저에 앱 화면이 열립니다. 함께 뜨는 터미널 창을 닫으면 앱도 꺼집니다.</li>
+</ol>
+<div class="tip">"확인되지 않은 개발자"라며 막히면 시스템 설정 → 개인정보 보호 및 보안에서 그래도 열기를 누릅니다.</div>
+</div>
+</section>
+
+<section id="update">
+<h2>업데이트는 앱 안에서</h2>
+<div class="two">
+<div><p>새 버전이 나오면 앱 오른쪽 위 버튼이 "새 버전"으로 바뀝니다. 버튼을 누르고 바뀐 점을 확인한 뒤 "업데이트"를 누르면, 적용하고 스스로 다시 시작합니다.</p><p>엔진이 바뀐 버전은 다시 빌드하느라 몇 분 걸립니다.</p></div>
+<div><h3>바뀌는 것</h3><ul><li>시뮬레이션 엔진</li><li>앱 화면과 기능</li></ul><h3 style="margin-top:14px">그대로 남는 것</h3><ul><li>지금까지의 결과</li><li>대기열과 설정</li></ul></div>
+</div>
+<div class="tip">0.7 이하를 쓰고 있다면 업데이트 기능이 없으니, 이 페이지에서 한 번만 새로 설치하세요. 예전 폴더의 <code>store</code>와 <code>runs</code>를 새 폴더에 복사하면 결과가 이어집니다.</div>
+</section>
+
+<section id="changes">
+<h2>바뀐 점</h2>
+<div class="rel"><div><b>0.8.1</b><time datetime="2026-12-22">2026-12-22</time></div><ul><li>대기열: 스윕을 여러 개 넣어 두면 하나씩 이어서 실행</li><li>앱 안에서 새 버전 확인과 업데이트 (결과는 그대로, 엔진과 앱 화면만 바뀜)</li><li>페이지별 Read/Program 횟수와 횟수 파일 받기</li><li>Windows 설치 자동화: winget 없이도 Python, Git, 컴파일러 설치</li></ul></div>
+
+</section>
+<footer>
+<p>시뮬레이션 엔진은 FlashLab의 <a href="https://github.com/FlashLabAE/HBFSim">HBFSim</a>과 <a href="https://github.com/FlashLabAE/ServeLoop">ServeLoop</a>(MIT 라이선스)이며, 설치할 때 각 저장소에서 받습니다. 이 앱은 FlashLab의 공식 배포물이 아닙니다.</p>
+<p><a href="https://github.com/jonghyeok0404/HBFSweep">GitHub 저장소</a> · <a href="https://github.com/jonghyeok0404/HBFSweep/issues">문제 알리기</a></p>
+</footer>
+</div>
+<script>
+const C=[[1,7],[2,6],[4,4],[6,2],[8,0]],box=document.querySelector('.cfg'),g=document.getElementById('stacks'),ns='http://www.w3.org/2000/svg';
+const order=[0,4,1,5,2,6,3,7],S=[];
+for(let i=0;i<8;i++){const x=i<4?22:316,y=22+(i%4)*48,r=document.createElementNS(ns,'rect'),t=document.createElementNS(ns,'text');
+ for(const[k,v]of Object.entries({x,y,width:82,height:42,rx:3,class:'st'}))r.setAttribute(k,v);
+ for(const[k,v]of Object.entries({x:x+41,y:y+26,'text-anchor':'middle','font-size':14,'font-weight':650}))t.setAttribute(k,v);
+ g.append(r,t);S.push([r,t]);}
+function show(k){const[m,f]=C[k];order.forEach((i,n)=>{const h=n<m;S[i][0].style.fill=h?'var(--hbm)':'var(--hbf)';S[i][1].textContent=h?'HBM':'HBF';S[i][1].style.fill='var(--card)';});
+ [...box.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===k));
+ document.getElementById('key').innerHTML=`<b class="m">HBM ${m*48} GiB</b>`+(f?` + <b class="f">HBF ${(f*512).toLocaleString()} GiB</b>`:'')+` · 앱의 기본 구성 ${k+1}/5`;}
+C.forEach(([m,f],k)=>{const b=document.createElement('button');b.type='button';b.textContent=f?`HBM ${m} + HBF ${f}`:'HBM 8';b.onclick=()=>show(k);box.append(b);});show(1);
+const os=k=>['win','mac'].forEach(o=>{const on=o===k;document.getElementById('t-'+o).setAttribute('aria-selected',on);document.getElementById('t-'+o).tabIndex=on?0:-1;document.getElementById('p-'+o).hidden=!on;});
+['win','mac'].forEach(o=>{const t=document.getElementById('t-'+o);t.onclick=()=>os(o);t.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=o==='win'?'mac':'win';os(n);document.getElementById('t-'+n).focus();}};});
+os(/Mac/.test(navigator.platform||navigator.userAgent)?'mac':'win');
+</script>
+</body>
+</html>
