@@ -56,6 +56,12 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
 
+## 0.8.5: 페이지 값이 같은 블록 묶어서 저장 (2026-12-23)
+- "페이지별 횟수까지" 아래 "페이지 값이 같은 블록은 묶어서 저장"(기본 꺼짐, API `page_group`). 256페이지의 값이 모두 같은 블록들을 한 묶음으로 적어 파일을 줄임. 잃는 값은 없고 결과값도 같음.
+- `page_reads.csv` 대신 `page_reads_groups.csv`(묶음마다 블록 수와 페이지 값)와 `page_reads_blocks.csv`(`block_in_plane`, `plane_first`~`plane_last`, `group`)가 생김. 쓰기도 `page_programs_groups.csv`, `page_programs_blocks.csv`. 나머지 횟수 파일은 같음.
+- 원래 파일로 되돌리기: `python3 page_groups.py expand <점 폴더>`. 이미 있는 결과를 묶기: `python3 page_groups.py pack <점 폴더>` (되돌려서 같은지 확인함, `--delete`를 붙이면 확인 뒤 원래 파일을 지움).
+- 도는 중에 쓰는 임시 파일의 크기는 전과 같음.
+
 ## 0.8.4: 중단한 스윕 이어서 하기 (2026-12-22)
 - 중단했거나 앱이 꺼져 멈춘 스윕을 같은 기록에 이어서 돌림. 끝난 점은 그대로 두고 남은 점만 돌림. 멈출 때 돌던 점은 그 점 처음부터 다시 돎. 실패한 점도 골라서 다시 돌릴 수 있음.
 - 누르는 곳: 결과 화면 위 안내, 대기열의 "이어서 할 수 있는 작업", 결과 저장소에서 그 기록을 연 화면. "대기열에 추가"도 됨. API는 `POST /api/resume` {"id", "failed", "queue"}, CLI는 `--resume <스윕 id>` (`--resume-failed`).

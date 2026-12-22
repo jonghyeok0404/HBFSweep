@@ -23,7 +23,7 @@ REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent 
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.4"
+APP_VERSION = "0.8.5"
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
 APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
 GiB = 1 << 30
@@ -553,7 +553,7 @@ class Sweep:
                                                 "--summary-json", str(d / "summary.json")] + extra, env=page_env)
                 pt["metrics"] = engine_mode.extract(d / "summary.json", self.engine_info, pt["actual"]); pt["status"] = "done"
                 if geom:
-                    pt["metrics"].update(self._counts(lambda: counts.from_engine_summary(d, geom, d / "summary.json")))
+                    pt["metrics"].update(self._counts(lambda: counts.from_engine_summary(d, geom, d / "summary.json", bool(sp.get("page_group")))))
                 (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
                 self._trim(pt, d)
                 pt["sec"] = round(time.time() - t0, 1)
@@ -621,7 +621,7 @@ class Sweep:
                     out = counts.from_stream(d, geom, json.loads((d / "heat_sum.json").read_text()))
                     wear = sorted((d / "wear").glob("*.json"))
                     if wear:
-                        out.update(counts.from_wear(d, geom, wear[-1]))
+                        out.update(counts.from_wear(d, geom, wear[-1], bool(self.spec.get("page_group"))))
                     return out
                 pt["metrics"].update(self._counts(_c))
             (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
@@ -788,7 +788,7 @@ def engine_versions():
 
 
 def experiment_key(spec, axes):
-    keep = {k: v for k, v in spec.items() if k not in ("workers", "trim_logs")}
+    keep = {k: v for k, v in spec.items() if k not in ("workers", "trim_logs", "page_group")}
     return hashlib.sha256(json.dumps({"spec": keep, "axes": axes}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 

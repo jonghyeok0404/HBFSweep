@@ -11,11 +11,14 @@
   접근된 블록의 페이지마다 매체 읽기·쓰기 횟수 → page_reads.csv, page_programs.csv (블록 1줄 × 페이지 열), block_counts.csv (블록별 R/P/E),
   page_read_hist.csv. 지우기는 블록 단위 동작이라 페이지별 값이 없음.
 """
-import array, csv, json, shutil, subprocess
+import array, csv, json, os, shutil, subprocess
 from pathlib import Path
 
+import page_groups
+
 PAGE_BIN = "page_counts.bin"
-COUNT_FILES = ("plane_counts.csv", "block_counts.csv", "block_erase.csv", "page_reads.csv", "page_programs.csv", "page_read_hist.csv")
+COUNT_FILES = ("plane_counts.csv", "block_counts.csv", "block_erase.csv", "page_reads.csv", "page_programs.csv", "page_read_hist.csv",
+               *page_groups.FILES)
 GEOM_KEYS = ("hbf-stacks", "hbf-channels", "hbf-dies-per-channel", "hbf-planes-per-die",
              "hbf-blocks-per-plane", "hbf-pages-per-block", "hbf-page-size")
 
@@ -84,8 +87,9 @@ def write_blocks(d, g, counts, initial=None):
     return {"blocks_erased": n_er, "block_erase_max_run": mx}
 
 
-def write_pages(d, g, w):
-    """HBFSIM_PAGE_COUNTS 이진 파일 + 마모 기록의 지우기 횟수 → 페이지별·블록별 CSV + 요약. 다 쓰면 이진 파일은 지움(CSV와 같은 내용)."""
+def write_pages(d, g, w, group=False):
+    """group: 페이지 값이 같은 블록을 묶어 씀(page_groups.py), 이때 page_reads.csv·page_programs.csv는 만들지 않음.
+    HBFSIM_PAGE_COUNTS 이진 파일 + 마모 기록의 지우기 횟수 → 페이지별·블록별 CSV + 요약. 다 쓰면 이진 파일은 지움(CSV와 같은 내용)."""
     src = Path(d) / PAGE_BIN
     if not src.exists():
         return {}
@@ -97,8 +101,8 @@ def write_pages(d, g, w):
     head = ["block_index", "stack", "channel", "die", "plane_in_die", "block_in_plane"]
     hist, rp, pp = {}, 0, 0
     s = {"page_read_max": 0, "page_read_sum": 0, "page_prog_max": 0, "page_prog_sum": 0, "block_prog_max": 0}
-    with open(src, "rb") as f, open(Path(d) / "page_reads.csv", "w", newline="") as fr, \
-            open(Path(d) / "page_programs.csv", "w", newline="") as fp, open(Path(d) / "block_counts.csv", "w", newline="") as fb:
+    one = lambda k: open(os.devnull if group else Path(d) / k, "w", newline="")
+    with open(src, "rb") as f, one("page_reads.csv") as fr, one("page_programs.csv") as fp, open(Path(d) / "block_counts.csv", "w", newline="") as fb:
         tag, n, blocks, recs = f.readline().split()
         n, recs = int(n), int(recs)
         if tag != b"hbfsim.page_counts.v1" or n != g["pages_per_block"] or int(blocks) != g["blocks"]:
@@ -108,13 +112,21 @@ def write_pages(d, g, w):
         wr.writerow(head + cols); wp.writerow(head + cols)
         wb.writerow(head + ["read_pages", "program_pages", "erases_this_run", "erases_lifetime", "pages_read", "page_read_max"])
 
+        gr, gp = (page_groups.Writer(d, k, bpp, g["planes"], n) for k in page_groups.KINDS) if group else (None, None)
+
+        def put(wt, gw, b, c, v):
+            if gw:
+                gw.add(b, ",".join(map(str, v)), sum(v))
+            else:
+                wt.writerow(c + list(v))
+
         def block_row(b, r, p):
             st, ch, die, pl = plane_coord(b // bpp, g)
             c = [b, st, ch, die, pl, b % bpp]
             if r and any(r):
-                wr.writerow(c + list(r))
+                put(wr, gr, b, c, r)
             if p and any(p):
-                wp.writerow(c + list(p))
+                put(wp, gp, b, c, p)
             wb.writerow(c + [sum(r), sum(p), er[b] - ini[b], er[b], n - r.count(0) if r else 0, max(r) if r else 0])
 
         rest = iter(sorted(erased)); nxt = next(rest, None)
@@ -135,6 +147,8 @@ def write_pages(d, g, w):
             s["block_prog_max"] = max(s["block_prog_max"], sum(p))
         while nxt is not None:
             block_row(nxt, [], []); nxt = next(rest, None)
+        if group:
+            gr.close(); gp.close()
     with open(Path(d) / "page_read_hist.csv", "w", newline="") as f:
         h = csv.writer(f); h.writerow(["reads_per_page", "pages"]); h.writerows(sorted(hist.items()))
     s.update({"page_read_pages": rp, "page_read_mean": s["page_read_sum"] / rp if rp else 0, "page_prog_pages": pp})
@@ -171,16 +185,16 @@ def from_stream(d, g, heat_events):
                         {"heat_batches": heat_events["events"]})
 
 
-def from_wear(d, g, wear_json):
+def from_wear(d, g, wear_json, group=False):
     w = json.loads(Path(wear_json).read_text())
     if len(w.get("block_erase_counts", [])) != g["blocks"]:
         return {}
     out = write_blocks(d, g, w["block_erase_counts"], w.get("initial_block_erase_counts") or None)
-    out.update(write_pages(d, g, w))
+    out.update(write_pages(d, g, w, group))
     return out
 
 
-def from_engine_summary(d, g, summary_json):
+def from_engine_summary(d, g, summary_json, group=False):
     """엔진 단독 summary.json (address_heatmap + hbf_wear) → 파일."""
     doc = json.loads(Path(summary_json).read_text())
     sc = doc["scenarios"][0]
@@ -194,5 +208,5 @@ def from_engine_summary(d, g, summary_json):
     wear = sc.get("hbf_wear")
     if isinstance(wear, dict) and len(wear.get("block_erase_counts", [])) == g["blocks"]:
         out.update(write_blocks(d, g, wear["block_erase_counts"], wear.get("initial_block_erase_counts") or None))
-        out.update(write_pages(d, g, wear))
+        out.update(write_pages(d, g, wear, group))
     return out
