@@ -40,9 +40,14 @@ def main():
     # HBF 컨트롤러가 HBM 위쪽(변환 캐시·쓰기 버퍼 등)을 예약한다. ServeLoop 프리셋은 원시 용량을 쓰므로
     # KV 풀이 HBM을 다 채우면 "controller HBM is reserved"로 거부됨(실측) → 응용 가용 용량으로 줄여 둔다.
     app_cap = system.hbm_application_capacity(enable_hbf=has_hbf)
+    raw_cap = spec.hbm_capacity_bytes
     if app_cap < spec.hbm_capacity_bytes:
         spec = replace(spec, hbm_capacity_bytes=app_cap // spec.hbm_alignment_bytes * spec.hbm_alignment_bytes)
     usable = spec.hbm_capacity_bytes - spec.hbm_runtime_reserve_bytes
+    # ServeLoop은 배치의 HBM 용량에서 컨트롤러 예약분을 한 번 더 뺀다. 예약분이 실행 여유(5 %)보다 크면(HBM 1스택 등)
+    # KV 풀 끝이 엔진 한도를 넘어 거부되므로, 이때만 원래 용량을 넘기고 예약분은 실행 여유 쪽에 더한다 (KV 풀 크기·주소는 그대로).
+    if app_cap < raw_cap and usable > app_cap - (raw_cap - app_cap):
+        spec = replace(spec, hbm_capacity_bytes=raw_cap, hbm_runtime_reserve_bytes=raw_cap - usable)
     if a.kv_budget_tokens:
         a.kv_budget_bytes = int(a.kv_budget_tokens * model.kv_bytes_per_token * a.margin)
     weight_room = usable - (a.kv_budget_bytes if a.policy == "kv-first" else 0)
@@ -64,7 +69,7 @@ def main():
         spec = replace(spec, kv_placement=KvPlacement(hot="hbm", cold="hbf"))
     doc = spec.canonical()
     Path(a.out).write_text(json.dumps(doc, indent=1))
-    print(json.dumps({"policy": a.policy, "hbm_app_capacity": spec.hbm_capacity_bytes, "hbm_usable": usable, "kv_budget": a.kv_budget_bytes,
+    print(json.dumps({"policy": a.policy, "hbm_app_capacity": min(app_cap, spec.hbm_capacity_bytes), "hbm_usable": usable, "kv_budget": a.kv_budget_bytes,
                       "weights_total": total_w, "weights_hbm": used, "weights_hbf": total_w - used,
                       "kv_pool_hbm": usable - used, "kv_bytes_per_token": model.kv_bytes_per_token,
                       "model_id": model.model_id, "has_hbf": has_hbf, "kv_cold": a.kv_cold if has_hbf else "none"}))

@@ -4,7 +4,7 @@
 확장자는 svg/png/pdf/csv/json만 받는다. 같은 이름이 있으면 덮어쓰지 않고 _2, _3 … 을 붙인다.
 PDF는 브라우저가 그린 JPEG 한 장을 감싼 래스터 PDF (표준 라이브러리만으로 벡터 PDF를 만들 수 없어서).
 """
-import base64, io, json, os, re, shutil, struct, time, zipfile
+import base64, io, json, os, re, shutil, struct, tempfile, time, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -12,6 +12,7 @@ SETTINGS = HERE / "settings.json"
 EXTS = {"svg", "png", "pdf", "csv", "json", "txt"}
 MAX_FILE = 64 << 20
 MAX_TOTAL = 256 << 20
+MAX_ZIP = 2 << 30          # 브라우저로 한 번에 받는 묶음 상한 (원본 합계)
 
 
 def default_dir():
@@ -121,6 +122,8 @@ def write(body):
     base = resolve_dir(body.get("dir") or current_dir())
     sub = body.get("sub")
     target = base / safe_part(sub, "하위 폴더 이름") if sub else base
+    if body.get("item"):                      # 여러 결과를 한 번에 낼 때: 결과마다 폴더 하나
+        target = target / safe_part(body["item"], "결과 폴더 이름")
     files = body.get("files") or []
     if not files:
         raise ValueError("저장할 파일이 없습니다")
@@ -162,6 +165,8 @@ def write_raw(body, pts, sid):
     base = resolve_dir(body.get("dir") or current_dir())
     sub = body.get("sub")
     target = (base / safe_part(sub, "하위 폴더 이름") if sub else base)
+    if body.get("item"):
+        target = target / safe_part(body["item"], "결과 폴더 이름")
     root = target / f"raw_{safe_part(sid)}"
     k = 2
     while root.exists():
@@ -186,6 +191,45 @@ def write_raw(body, pts, sid):
                          "saved": time.strftime("%Y-%m-%d %H:%M:%S %z")})
     man.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
     return {"dir": str(root), "written": [{"path": str(root), "bytes": total, "kind": "raw"}], "files": n}
+
+
+def bundle(items, raw_of):
+    """여러 결과를 zip 하나로 → (임시 파일, 크기, 빠진 것 수). items: [{item, files, raw, id, device}], raw_of(id, device) → 원본 목록."""
+    if not items:
+        raise ValueError("내보낼 결과가 없습니다")
+    tmp = tempfile.TemporaryFile(); notes, seen, total = [], set(), 0
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
+            def arc(folder, name):
+                stem, dot, ext = name.rpartition("."); k, a = 2, f"{folder}/{name}"
+                while a in seen:
+                    a = f"{folder}/{stem}_{k}.{ext}"; k += 1
+                seen.add(a); return a
+            for it in items:
+                folder = safe_part(it.get("item") or it.get("id"), "결과 폴더 이름")
+                for f in it.get("files") or []:
+                    name = safe_part(f.get("name"), "파일 이름"); data = decode(f); total += len(data)
+                    if name.rsplit(".", 1)[-1].lower() not in EXTS:
+                        raise ValueError(f"허용하지 않는 형식: {name}")
+                    z.writestr(arc(folder, name), data)
+                if it.get("raw"):
+                    pts = raw_of(str(it.get("id") or ""), str(it.get("device") or ""))
+                    if not pts:
+                        notes.append(f"{folder}: 원본 파일 없음 (스윕을 돌린 기기에만 있음)")
+                    total += sum(f.stat().st_size for _, fs in pts for f in fs)
+                    if total > MAX_ZIP:
+                        raise ValueError("브라우저로 한 번에 받기에는 너무 큼 (2 GB 넘음): 결과를 나누거나 '폴더에 저장'을 쓰세요")
+                    for name, fs in pts:
+                        for f in fs:
+                            z.write(f, arc(f"{folder}/raw/{name}", f.name if f.name != "result.json" else f"{f.parent.name}_result.json"))
+                elif not it.get("files"):
+                    notes.append(f"{folder}: 고른 형식으로 낼 것이 없음")
+            if notes:
+                z.writestr("빠진_것.txt", "\n".join(notes) + "\n")
+        size = tmp.tell(); tmp.seek(0, 2); size = tmp.tell(); tmp.seek(0)
+        return tmp, size, len(notes)
+    except BaseException:
+        tmp.close(); raise
 
 
 def raw_zip(pts, sid):

@@ -2,9 +2,17 @@
  "schema": "hbfsweep.releases/1",
  "apps": {
   "HBFSweep": {
-   "version": "0.8.1",
+   "version": "0.8.2",
    "date": "2026-12-22",
    "history": [
+    {
+     "version": "0.8.2",
+     "date": "2026-12-22",
+     "notes": [
+      "내보내기에서 결과를 여러 개 골라 한 번에 저장하거나 zip 하나로 받기",
+      "HBM 1스택 + HBF 7스택에서 KV가 HBM을 거의 채우면 실패하던 문제 수정 (다른 구성의 결과는 그대로)"
+     ]
+    },
     {
      "version": "0.8.1",
      "date": "2026-12-22",

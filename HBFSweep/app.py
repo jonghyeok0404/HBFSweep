@@ -23,7 +23,7 @@ REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent 
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.1"
+APP_VERSION = "0.8.2"
 APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
 GiB = 1 << 30
 
@@ -1195,6 +1195,15 @@ class H(BaseHTTPRequestHandler):
                 return self._json(export.write_raw(body, pts, st["id"]))
             except (ValueError, OSError, TypeError) as e:
                 return self._json({"error": str(e)[:400]}, 400)
+        if self.path == "/api/export_zip":        # 여러 결과를 zip 하나로 (브라우저로 받기)
+            try:
+                f, size, miss = export.bundle(body.get("items") or [], lambda i, d: raw_points(i) if re.fullmatch(r"[\w-]+", i) else [])
+            except (ValueError, OSError, TypeError, KeyError) as e:
+                return self._json({"error": str(e)[:400]}, 400)
+            with f:
+                self.send_response(200); self.send_header("Content-Type", "application/zip"); self.send_header("Content-Length", str(size))
+                self.send_header("X-Missing", str(miss)); self.end_headers(); shutil.copyfileobj(f, self.wfile, 1 << 20)
+            return
         if self.path == "/api/export":
             try:
                 return self._json(export.write(body))

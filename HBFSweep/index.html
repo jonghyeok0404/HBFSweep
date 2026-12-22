@@ -25,6 +25,10 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 .tbl table{border-collapse:collapse;width:100%;font-size:12px}.tbl th,.tbl td{padding:4px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .tbl th{position:sticky;top:0;background:#eef1f6;text-align:right}.tbl tr:hover td{background:#f3f6fb;cursor:pointer}
 .tbl tr.sel td{background:#e3ecfa}
+#xlist{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:4px;margin-top:4px;padding:2px 0}
+#xlist label{display:flex;gap:7px;align-items:flex-start;margin:0;padding:4px 8px;color:var(--ink);cursor:pointer;line-height:1.35}#xlist label:hover{background:#f3f6fb}
+#xlist input,.tbl td.ck input,.tbl th.ck input{width:auto;margin:2px 0 0}#xlist small{color:var(--sub);display:block}
+.tbl td.ck,.tbl th.ck{text-align:center;padding:4px 8px}
 .st-done{color:var(--ok)}.st-failed,.st-invalid{color:var(--bad)}.st-running{color:var(--run)}
 #detail{font-size:12px;margin-top:10px}#detail pre{white-space:pre-wrap;color:var(--bad)}
 .tip{position:fixed;pointer-events:none;background:#1d2330;color:#fff;font-size:12px;padding:5px 8px;border-radius:4px;display:none;z-index:9}
@@ -77,7 +81,7 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <section id="storePane" style="display:none">
 <h2>결과 저장소</h2>
 <div class="stat" id="stInfo"></div>
-<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="stExport" class="sec">이 기기 기록 내보내기</button><button id="stExportAll" class="sec">전체 내보내기</button>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="stSel" disabled>선택한 결과 내보내기</button><button id="stExport" class="sec">이 기기 기록 내보내기</button><button id="stExportAll" class="sec">전체 내보내기</button>
 <label class="sec" style="display:inline-block;margin:0;padding:7px 14px;border:1px solid var(--acc);border-radius:4px;color:var(--acc);cursor:pointer">다른 기기 기록 가져오기<input id="stImport" type="file" accept=".json" style="display:none"></label></div>
 <div class="msg" id="stMsg"></div>
 <label>기기</label><select id="stDev"><option value="">전체</option></select>
@@ -130,6 +134,8 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
 <h2 id="title" style="margin:0">결과</h2>
 <div style="display:flex;gap:8px;align-items:center"><details id="mpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">그래프 결과값 ▾</summary><div id="mlist" style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:4px;padding:8px 10px;width:320px;max-height:360px;overflow:auto;font-size:12px"></div></details><select id="cols" title="그래프 배치" style="width:auto"><option value="1">1열</option><option value="2">2열</option><option value="3">3열</option></select><details id="xpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">내보내기 ▾</summary><div id="xpanel" style="position:absolute;right:0;z-index:6;background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px 12px;width:400px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
+<label for="xfind">내보낼 결과 · <span id="xcnt"></span></label><input id="xfind" type="search" placeholder="모델, 구성, 날짜로 찾기"><div id="xlist"></div>
+<div style="display:flex;gap:6px;margin:4px 0 6px"><button class="sec qs" id="xall">보이는 것 모두 선택</button><button class="sec qs" id="xnone">선택 해제</button></div>
 <label>저장 폴더 · 앱이 도는 컴퓨터(<span id="xdev"></span>)의 홈 폴더 안</label><div style="display:flex;gap:6px"><input id="xdir" style="flex:1"><button class="sec" id="xdirSave" title="다음에도 이 폴더를 쓰도록 서버에 저장">기본으로</button></div>
 <label>하위 폴더 (비우면 저장 폴더에 바로)</label><input id="xsub">
 <label>형식</label><div style="display:flex;gap:10px;flex-wrap:wrap"><label class="mode" style="margin:0"><input type="checkbox" id="xf_svg" style="width:auto">SVG</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_png" style="width:auto">PNG</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_pdf" style="width:auto">PDF</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_csv" style="width:auto">CSV</label><label class="mode" style="margin:0"><input type="checkbox" id="xf_json" style="width:auto">JSON</label><label class="mode" style="margin:0" title="Origin 가져오기용 탭 구분 TXT: 1행 이름, 2행 단위, 3행 설명"><input type="checkbox" id="xf_origin" style="width:auto">Origin</label><label class="mode" style="margin:0" title="점별 원본: 설정·명령·엔진 결과 JSON·횟수 CSV (이 기기에서 돈 스윕만)"><input type="checkbox" id="xf_raw" style="width:auto">RAW</label></div>
@@ -137,7 +143,7 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <label class="mode"><input type="checkbox" id="xsep" style="width:auto">그래프마다 따로</label><label class="mode"><input type="checkbox" id="xgrid" style="width:auto">화면 배치(열 수)대로 한 장</label>
 <div style="display:flex;gap:6px;margin-top:8px"><button id="xgo">폴더에 저장</button><button class="sec" id="xdl">브라우저로 받기</button></div>
 <div class="msg" id="xmsg" style="white-space:pre-wrap;word-break:break-all"></div>
-<div class="note">PDF는 래스터(그림 한 장)입니다. 같은 이름이 있으면 덮어쓰지 않고 _2를 붙이며, 폴더마다 manifest.json에 스윕 id·결과값·시각을 남깁니다. CSV = 점별 인자·결과값 전체, JSON = 스윕 상태 원본. 원격 접속(맥북)이어도 저장은 앱이 도는 컴퓨터에 됩니다. 브라우저로 받기는 브라우저의 다운로드 폴더로 받습니다. Origin = 탭 구분 TXT (1행 이름, 2행 단위, 3행 설명; Origin에서 Import ASCII). RAW = 점별 원본(설정·명령·엔진 결과 JSON·횟수 CSV), 이 기기에서 돈 스윕만.</div></div></details><select id="past" style="width:200px"></select><button id="csv" class="sec" disabled>CSV</button></div></div>
+<div class="note">결과를 여러 개 고르면 폴더에 저장할 때는 결과마다 하위 폴더를 하나씩 만들고, 브라우저로 받을 때는 zip 하나로 받습니다. PDF는 래스터(그림 한 장)입니다. 같은 이름이 있으면 덮어쓰지 않고 _2를 붙이며, 폴더마다 manifest.json에 스윕 id·결과값·시각을 남깁니다. CSV = 점별 인자·결과값 전체, JSON = 스윕 상태 원본. 원격 접속(맥북)이어도 저장은 앱이 도는 컴퓨터에 됩니다. 브라우저로 받기는 브라우저의 다운로드 폴더로 받습니다. Origin = 탭 구분 TXT (1행 이름, 2행 단위, 3행 설명; Origin에서 Import ASCII). RAW = 점별 원본(설정·명령·엔진 결과 JSON·횟수 CSV), 이 기기에서 돈 스윕만.</div></div></details><select id="past" style="width:200px"></select><button id="csv" class="sec" disabled>CSV</button></div></div>
 <div class="bar"><i id="prog" style="width:0"></i></div><div class="stat" id="pstat">스윕을 시작하면 여기 결과가 채워집니다.</div>
 <div id="charts"></div><div id="cards"></div>
 <div class="tbl" id="tbl"></div><div class="tbl" id="stTbl" style="display:none"></div>
@@ -312,10 +318,10 @@ function upRender(v){
  if($('upchk'))$('upchk').onclick=()=>upPost('/api/update/check',{});if($('uplogin'))$('uplogin').onclick=()=>upPost('/api/update/check',{interactive:true});
  if($('upgo'))$('upgo').onclick=async()=>{$('upgo').disabled=true;if(await upPost('/api/update/apply',{}))UPGO=v.latest;};
  if(v.apply_error||v.restart_needed)UPGO=null;}
-let STORE=[];
+let STORE=[];const XSEL=new Map();
 async function loadStore(){const j=await (await fetch('/api/store')).json();STORE=j.records;
  const m=j.machine;$('stInfo').textContent=`이 기기: ${m.device} (${m.cpu}, CPU ${m.cpus}개, 메모리 ${m.memory_gb} GB, ${m.os}) · 기록 ${STORE.length}개`;
- const devs=[...new Set(STORE.map(r=>r.device))];const cur=$('stDev').value;$('stDev').innerHTML='<option value="">전체</option>'+devs.map(d=>`<option>${d}</option>`).join('');$('stDev').value=devs.includes(cur)?cur:'';renderStore();
+ const devs=[...new Set(STORE.map(r=>r.device))];const cur=$('stDev').value;$('stDev').innerHTML='<option value="">전체</option>'+devs.map(d=>`<option>${d}</option>`).join('');$('stDev').value=devs.includes(cur)?cur:'';const ids=new Set(STORE.map(xKey));[...XSEL.keys()].forEach(k=>{if(!ids.has(k))XSEL.delete(k);});renderStore();xShow();
  clearTimeout(stTimer);if($('storePane').style.display!=='none')stTimer=setTimeout(loadStore,STORE.some(r=>!r.final)?3000:10000);}
 // 0.7.11: 페이지별 횟수. 고를 때만 page_counts 키를 보냄
 function pageOpt(i){return $(i).checked&&$(i+'page').checked?{page_counts:true}:{};}
@@ -323,11 +329,24 @@ function pageOpt(i){return $(i).checked&&$(i+'page').checked?{page_counts:true}:
 let stTimer=0,recTimer=0;
 function hms(s){if(s==null)return'–';s=Math.round(s);return s>=3600?`${(s/3600)|0}h ${((s%3600)/60)|0}m`:s>=60?`${(s/60)|0}m ${s%60}s`:`${s}s`;}
 function renderStore(){const dv=$('stDev').value;const rs=STORE.filter(r=>!dv||r.device===dv);
- let h='<table><tr><th>기기</th><th>시작</th><th>모델</th><th>구분</th><th>구성/배치</th><th>요청 방식</th><th>워크로드</th><th>스윕 축</th><th>점</th><th>병렬</th><th>총 시간</th><th>점당 평균</th><th>CPU 시간</th><th>실험 키</th></tr>';
- rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${(r.request_mode||'').replace('paper','snapshot')}</td><td>${r.workload||''}</td><td>${r.axes.map(a=>a[0]+'×'+a[1]).join(', ')||'–'}</td><td>${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${r.final?'':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
- $('stTbl').innerHTML=h+'</table>';$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>loadRecord(tr.dataset.d,tr.dataset.i));}
+ let h='<table><tr><th class="ck"><input type="checkbox" id="stAll" title="보이는 기록 모두 선택"></th><th>기기</th><th>시작</th><th>모델</th><th>구분</th><th>구성/배치</th><th>요청 방식</th><th>워크로드</th><th>스윕 축</th><th>점</th><th>병렬</th><th>총 시간</th><th>점당 평균</th><th>CPU 시간</th><th>실험 키</th></tr>';
+ rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td class="ck"><input type="checkbox" class="stck" aria-label="${r.id} 선택" ${XSEL.has(xKey(r))?'checked':''}></td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${(r.request_mode||'').replace('paper','snapshot')}</td><td>${r.workload||''}</td><td>${r.axes.map(a=>a[0]+'×'+a[1]).join(', ')||'–'}</td><td>${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${r.final?'':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
+ $('stTbl').innerHTML=h+'</table>';$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=e=>{if(!e.target.closest('.ck'))loadRecord(tr.dataset.d,tr.dataset.i);});
+ $('stTbl').querySelectorAll('.stck').forEach(c=>{const d=c.closest('tr').dataset;c.onchange=()=>xPick([{device:d.d,id:d.i}],c.checked);});
+ const a=$('stAll');a.checked=rs.length>0&&rs.every(r=>XSEL.has(xKey(r)));a.onchange=()=>xPick(rs,a.checked);}
+// 여러 결과 내보내기: 저장소 표와 내보내기 창이 같은 선택(XSEL)을 씀
+const xKey=r=>r.device+'|'+r.id;
+function xPick(rs,on){rs.forEach(r=>on?XSEL.set(xKey(r),{device:r.device,id:r.id}):XSEL.delete(xKey(r)));xShow();renderStore();}
+function xShown(){const w=$('xfind').value.toLowerCase().split(/\s+/).filter(Boolean);
+ return STORE.filter(r=>{const t=(r.name+' '+r.id+' '+new Date(r.started*1000).toLocaleString()+' '+r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label).join(' ')).toLowerCase();return w.every(x=>t.includes(x));});}
+function xShow(){const n=XSEL.size,el=$('xlist'),top=el.scrollTop,rs=xShown();
+ $('xcnt').textContent=n?`${n}개 선택`:'고르지 않으면 지금 열린 결과';$('stSel').disabled=!n;$('stSel').textContent=n?`선택한 ${n}개 내보내기`:'선택한 결과 내보내기';
+ el.innerHTML=rs.map((r,i)=>{const c=r.counts||{},tot=Object.values(c).reduce((a,b)=>a+b,0);
+  return `<label><input type="checkbox" data-k="${i}" ${XSEL.has(xKey(r))?'checked':''}><span>${esc(r.name)}<small>${new Date(r.started*1000).toLocaleString()} · ${esc(r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label+' '+a[1]+'점').join(' × ')||'단일 실행')} · ${c.done||0}/${tot}${r.final?'':' 진행 중'}</small></span></label>`;}).join('')||'<div class="stat" style="padding:6px 8px">맞는 결과가 없습니다.</div>';
+ el.scrollTop=top;el.querySelectorAll('input').forEach(c=>c.onchange=()=>xPick([rs[+c.dataset.k]],c.checked));xSubAuto();}
+const recState=(r,dev)=>({id:r.id,axes:r.axes,spec:r.spec,points:r.points,started:r.started,finished:r.finished||r.started,dir:`저장소 ${dev}`,device:dev});
 async function loadRecord(dev,id,re){clearTimeout(recTimer);if(!re){clearInterval(timer);XSUB_EDIT=false;}const r=await (await fetch(`/api/store/record?device=${encodeURIComponent(dev)}&id=${encodeURIComponent(id)}`)).json();if(r.error)return;
- CUR={id:r.id,axes:r.axes,spec:r.spec,points:r.points,started:r.started,finished:r.finished||r.started,dir:`저장소 ${dev}`,device:dev};if(!re)SEL=null;
+ CUR=recState(r,dev);if(!re)SEL=null;
  if(!r.final)recTimer=setTimeout(()=>{if(CUR&&CUR.id===id&&CUR.device===dev&&String(CUR.dir).startsWith('저장소'))loadRecord(dev,id,1);},3000);
  $('pstat').textContent=`${dev} · ${r.id} · ${r.machine.cpu} · 병렬 ${r.workers} · 총 ${hms(r.wall_s)} · 엔진 ServeLoop ${r.engines.serveloop} / HBFSim ${r.engines.hbfsim} / 앱 ${r.engines.app}`;
  $('title').textContent=`저장소 기록: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re)xSubAuto();draw();table();}
@@ -459,21 +478,23 @@ async function ovDraw(){const rows=[...$('ovList').querySelectorAll('tr[data-i]'
 function ovPng(){if(!OVSVG)return;const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=img.width*2;c.height=img.height*2;const g=c.getContext('2d');g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>dl(b,`hbfsweep_overlay_${$('ovM').value}.png`),'image/png');};
  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(OVSVG);}
 // ---- 0.6.3 내보내기: 고른 형식으로 지정 폴더(앱이 도는 컴퓨터)에 저장하거나 브라우저로 받기 ----
-const curQ=()=>`id=${encodeURIComponent(CUR.id)}`+(CUR.device?`&device=${encodeURIComponent(CUR.device)}`:'');
+const curQ=(T=CUR)=>`id=${encodeURIComponent(T.id)}`+(T.device?`&device=${encodeURIComponent(T.device)}`:'');
 const XF=['svg','png','pdf','csv','json','origin','raw'];let XSUB_EDIT=false;
 function xPrefs(save){const ids=['xscale','xwhich','cols'],cks=XF.map(f=>'xf_'+f).concat(['xsep','xgrid']);
  try{if(save){localStorage.setItem('hbfsweep_export',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$(i).value]).concat(cks.map(i=>[i,$(i).checked])))));return;}
   const p=JSON.parse(localStorage.getItem('hbfsweep_export')||'null');
   if(p){ids.forEach(i=>{if(p[i]!=null)$(i).value=p[i];});cks.forEach(i=>{if(p[i]!=null)$(i).checked=p[i];});}
   else{['xf_svg','xf_png','xf_csv','xsep'].forEach(i=>$(i).checked=true);$('xscale').value='2';}}catch(e){}}
-function xSubAuto(){if(XSUB_EDIT||!CUR)return;const d=new Date(),z=n=>String(n).padStart(2,'0');
- $('xsub').value=`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${CUR.device?CUR.device+'_':''}${CUR.id}`;}
+function xSubAuto(){const one=XSEL.size===1?[...XSEL.values()][0]:CUR;if(XSUB_EDIT||(!one&&!XSEL.size))return;const d=new Date(),z=n=>String(n).padStart(2,'0'),day=`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}`;
+ $('xsub').value=XSEL.size>1?`${day}_결과${XSEL.size}개`:`${day}_${one.device?one.device+'_':''}${one.id}`;}
 async function xInit(){xPrefs(false);
  try{const j=await (await fetch('/api/export/settings')).json();$('xdir').value=j.dir;$('xdev').textContent=j.device;}catch(e){}
  [...XF.map(f=>'xf_'+f),'xscale','xwhich','xsep','xgrid'].forEach(i=>$(i).onchange=()=>xPrefs(true));
  $('cols').onchange=()=>{xPrefs(true);draw();};$('xsub').oninput=()=>{XSUB_EDIT=true;};
  $('xdirSave').onclick=async()=>{const j=await (await fetch('/api/export/settings',{method:'POST',body:JSON.stringify({dir:$('xdir').value})})).json();
   $('xmsg').textContent=j.error||`기본 저장 폴더: ${j.dir}`;if(j.dir)$('xdir').value=j.dir;};
+ $('xfind').oninput=xShow;$('xall').onclick=()=>xPick(xShown(),true);$('xnone').onclick=()=>xPick([...XSEL.values()],false);$('xpick').addEventListener('toggle',()=>{if($('xpick').open)loadStore();});
+ $('stSel').onclick=()=>{$('xpick').open=true;$('xpick').scrollIntoView({block:'nearest'});};xShow();
  $('xgo').onclick=()=>xRun('folder');$('xdl').onclick=()=>xRun('browser');$('ovFolder').onclick=ovFolder;}
 function svgSize(t){const m=t.match(/<svg[^>]*\bwidth="([\d.]+)"[^>]*\bheight="([\d.]+)"/);return m?[+m[1],+m[2]]:[900,420];}
 function raster(svgText,scale,type){return new Promise((ok,bad)=>{const [w,h]=svgSize(svgText),img=new Image();
@@ -485,23 +506,44 @@ async function chartFiles(svgText,stem,meta,fmts,scale){const out=[];
  if(fmts.includes('png')){const r=await raster(svgText,scale,'image/png');out.push({name:stem+'.png',b64:r.b64,meta});}
  if(fmts.includes('pdf')){const r=await raster(svgText,scale,'image/jpeg');out.push({name:stem+'.pdf',jpeg_b64:r.b64,page_w_pt:r.w*0.75,page_h_pt:r.h*0.75,meta});}
  return out;}
-function xMetrics(){const has=k=>CUR.points.some(p=>p.metrics&&typeof p.metrics[k]==='number'&&isFinite(p.metrics[k]));
+function xMetrics(T=CUR){const has=k=>T.points.some(p=>p.metrics&&typeof p.metrics[k]==='number'&&isFinite(p.metrics[k]));
  return ($('xwhich').value==='all'?META.metrics.map(([k])=>k):pickedMetrics()).filter(has);}
-async function xBuild(){const fmts=XF.filter(f=>$('xf_'+f).checked&&f!=='raw');if(!fmts.length)return [];
- const scale=+$('xscale').value||2,files=[],q=curQ(),base={sweep:CUR.id,device:CUR.device||META.device},gf=fmts.filter(f=>['svg','png','pdf'].includes(f));
- const graphs=CUR.axes.length>0&&gf.length;let ms=[];
- if(graphs){ms=xMetrics();if(!ms.length)throw new Error('그릴 결과값이 없습니다 ("그래프 결과값"에서 고르거나 "모든 결과값")');
+async function xBuild(T=CUR,many=false){const fmts=XF.filter(f=>$('xf_'+f).checked&&f!=='raw');if(!fmts.length)return [];
+ const scale=+$('xscale').value||2,files=[],q=curQ(T),base={sweep:T.id,device:T.device||META.device},gf=fmts.filter(f=>['svg','png','pdf'].includes(f));
+ let graphs=T.axes.length>0&&gf.length,ms=[];
+ if(graphs){ms=xMetrics(T);if(many&&!ms.length)graphs=false;}
+ if(graphs){if(!ms.length)throw new Error('그릴 결과값이 없습니다 ("그래프 결과값"에서 고르거나 "모든 결과값")');
   if($('xsep').checked)for(const mk of ms){$('xmsg').textContent=`그래프 만드는 중 ${mk} …`;const r=await fetch(`/api/plot.svg?${q}&metric=${mk}`);if(!r.ok)throw new Error((await r.json()).error);
-   files.push(...await chartFiles(await r.text(),`${CUR.id}_${mk}`,{...base,metric:mk,kind:'chart'},gf,scale));}
+   files.push(...await chartFiles(await r.text(),`${T.id}_${mk}`,{...base,metric:mk,kind:'chart'},gf,scale));}
   if($('xgrid').checked){const cols=Math.min(+$('cols').value||1,ms.length),r=await fetch(`/api/plot_grid.svg?${q}&metrics=${ms.join(',')}&cols=${cols}`);if(!r.ok)throw new Error((await r.json()).error);
-   files.push(...await chartFiles(await r.text(),`${CUR.id}_합본_${ms.length}개_${cols}열`,{...base,metric:ms.join(','),kind:'grid'},gf,scale));}
+   files.push(...await chartFiles(await r.text(),`${T.id}_합본_${ms.length}개_${cols}열`,{...base,metric:ms.join(','),kind:'grid'},gf,scale));}
   if(!$('xsep').checked&&!$('xgrid').checked)throw new Error('"그래프마다 따로"나 "한 장"을 고르세요');}
- if(fmts.includes('csv'))files.push({name:`${CUR.id}.csv`,text:await (await fetch('/api/csv?'+q)).text(),meta:{...base,kind:'csv'}});
- if(fmts.includes('json'))files.push({name:`${CUR.id}_state.json`,text:JSON.stringify(CUR,null,1),meta:{...base,kind:'state'}});
- if(fmts.includes('origin')){const om=xMetrics();if(!om.length)throw new Error('Origin으로 낼 결과값이 없습니다');files.push({name:`${CUR.id}_origin.txt`,text:await (await fetch(`/api/origin.txt?${q}&metrics=${om.join(',')}`)).text(),meta:{...base,metric:om.join(','),kind:'origin'}});}
- if(!files.length)throw new Error(CUR.axes.length?'저장할 것이 없습니다':'단일 실행은 그래프가 없어 CSV·JSON만 저장됩니다');
+ if(fmts.includes('csv'))files.push({name:`${T.id}.csv`,text:await (await fetch('/api/csv?'+q)).text(),meta:{...base,kind:'csv'}});
+ if(fmts.includes('json'))files.push({name:`${T.id}_state.json`,text:JSON.stringify(T,null,1),meta:{...base,kind:'state'}});
+ if(fmts.includes('origin')){const om=xMetrics(T);if(!om.length&&!many)throw new Error('Origin으로 낼 결과값이 없습니다');if(om.length)files.push({name:`${T.id}_origin.txt`,text:await (await fetch(`/api/origin.txt?${q}&metrics=${om.join(',')}`)).text(),meta:{...base,metric:om.join(','),kind:'origin'}});}
+ if(!files.length&&!many)throw new Error(T.axes.length?'저장할 것이 없습니다':'단일 실행은 그래프가 없어 CSV·JSON만 저장됩니다');
  return files;}
-async function xRun(how){if(!CUR){$('xmsg').textContent='먼저 결과를 여세요';return;}
+// 고른 결과가 여럿: 폴더에 저장 = 결과마다 하위 폴더, 브라우저 = zip 하나. 하나가 실패해도 나머지는 계속
+async function xRunMany(how){const raw=$('xf_raw').checked,refs=[...XSEL.values()],items=[],miss=[],body={dir:$('xdir').value,sub:$('xsub').value.trim()};let ok=0,n=0,dir='';
+ if(!XF.some(f=>$('xf_'+f).checked)){$('xmsg').textContent='형식을 하나 이상 고르세요';return;}
+ if($('xf_svg').checked+$('xf_png').checked+$('xf_pdf').checked&&!$('xsep').checked&&!$('xgrid').checked){$('xmsg').textContent='"그래프마다 따로"나 "한 장"을 고르세요';return;}
+ $('xgo').disabled=$('xdl').disabled=true;
+ try{for(const [i,x] of refs.entries()){const item=(x.device!==META.device?x.device+'_':'')+x.id,say=t=>$('xmsg').textContent=`${i+1}/${refs.length} ${x.id} ${t}`;
+   try{say('읽는 중 …');const r=await (await fetch('/api/store/record?'+curQ(x))).json();if(r.error)throw new Error(r.error);
+    const files=await xBuild(recState(r,x.device),true);
+    if(how!=='folder'){items.push({item,id:x.id,device:x.device,files,raw});continue;}
+    let got=0;if(files.length){say(`저장 중 ${files.length}개 …`);const j=await post('/api/export',{...body,item,files,note:'여러 결과 내보내기'});if(j.error)throw new Error(j.error);got+=j.written.length;dir=j.dir;}
+    if(raw){say('원본 복사 중 …');const j=await post('/api/export_raw',{...body,item,id:x.id,device:x.device});if(j.error)miss.push(`${x.id}: ${j.error}`);else{got+=j.files;dir=dir||j.dir;}}
+    if(got){ok++;n+=got;}else if(!raw)miss.push(`${x.id}: 고른 형식으로 낼 것이 없음`);}
+   catch(e){miss.push(`${x.id}: ${e.message}`);}}
+  if(how!=='folder'){if(!items.length)throw new Error(miss.join('\n')||'내보낼 것이 없습니다');$('xmsg').textContent=`결과 ${items.length}개를 zip으로 묶는 중 …`;
+   const r=await fetch('/api/export_zip',{method:'POST',headers:{'X-HBFSweep':'1'},body:JSON.stringify({items})});if(!r.ok)throw new Error((await r.json()).error);
+   if(+r.headers.get('X-Missing'))miss.push('일부는 낼 파일이 없었습니다 (zip 안의 빠진_것.txt)');dl(await r.blob(),`hbfsweep_${body.sub||'결과'+items.length+'개'}.zip`);ok=items.length;}
+  $('xmsg').textContent=(how==='folder'?`결과 ${ok}개, 파일 ${n}개 저장${dir?' → '+(body.sub?dir.split(/[\\/]/).slice(0,dir.split(/[\\/]/).lastIndexOf(body.sub)+1).join('/')||dir:dir):''}`:`결과 ${ok}개를 zip 하나로 받음`)+(miss.length?'\n빠진 것:\n· '+miss.join('\n· '):'');}
+ catch(e){$('xmsg').textContent=e.message;}finally{$('xgo').disabled=$('xdl').disabled=false;}}
+async function xRun(how){if(XSEL.size>1)return xRunMany(how);
+ if(XSEL.size===1){const x=[...XSEL.values()][0];if(!CUR||CUR.id!==x.id||(CUR.device||META.device)!==x.device){const ed=XSUB_EDIT,sub=$('xsub').value;await loadRecord(x.device,x.id);if(ed){XSUB_EDIT=true;$('xsub').value=sub;}}}
+ if(!CUR){$('xmsg').textContent='먼저 결과를 여세요';return;}
  $('xgo').disabled=$('xdl').disabled=true;
  try{const raw=$('xf_raw').checked;if(!raw&&!XF.some(f=>$('xf_'+f).checked))throw new Error('형식을 하나 이상 고르세요');
   const files=await xBuild();let rawMsg='';
