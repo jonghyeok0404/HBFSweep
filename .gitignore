@@ -2,6 +2,7 @@ engines/
 runs/
 store/
 exports/
+runtimes/
 .update/
 backup_*/
 __pycache__/

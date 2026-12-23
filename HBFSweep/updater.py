@@ -3,7 +3,7 @@
 - 저장소 주소는 update_config.json. 비공개 저장소면 이 컴퓨터의 Git 로그인을 그대로 쓴다. 앱은 비밀번호·토큰을 읽거나 저장하지 않는다.
 - 저장소 구조: releases.json (앱별 버전·바뀐 점) + <앱 이름>/ (앱 파일).
 - 적용 순서: 받은 파일 검사 → 바뀌는 파일 백업 → 교체 → (엔진 조건이 바뀌었으면) install 다시 실행 → 앱 다시 시작. 실패하면 백업으로 되돌림.
-- engines/ runs/ store/ exports/ 와 기기 이름·설정·대기열은 건드리지 않는다.
+- engines/ runs/ store/ exports/ runtimes/ 와 기기 이름·설정·대기열은 건드리지 않는다.
 """
 import hashlib, io, json, os, re, shutil, stat, subprocess, sys, tarfile, threading, time
 from pathlib import Path
@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 CONF, WORK = HERE / "update_config.json", HERE / ".update"
 REPO, REF = WORK / "repo", "refs/hbfsweep/latest"
 WINDOWS = os.name == "nt"
-KEEP = {"engines", "runs", "store", "exports", ".update", ".git", "device.txt", "settings.json", "queue.json"}   # 업데이트가 절대 쓰지 않는 이름
+KEEP = {"engines", "runs", "store", "exports", "runtimes", ".update", ".git", "device.txt", "settings.json", "queue.json"}   # 업데이트가 절대 쓰지 않는 이름
 CHECK_EVERY_S = 6 * 3600
 
 
