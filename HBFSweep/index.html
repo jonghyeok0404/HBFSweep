@@ -2,29 +2,31 @@
 <html lang="ko"><head><meta charset="utf-8"><title>HBFSim 스윕</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{--bg:#f6f7f9;--pane:#fff;--ink:#1d2330;--sub:#5d6677;--line:#dfe3ea;--acc:#2f5fb3;--ok:#1d7a52;--bad:#b23a3a;--run:#b8761a}
+:root{--bg:#f6f7f9;--pane:#fff;--ink:#1d2330;--sub:#5d6677;--line:#dfe3ea;--ctl:#8b95a6;--soft:#eef3fc;--acc:#2f5fb3;--acc2:#244c92;--ok:#1d7a52;--bad:#b23a3a;--run:#8f5a0c}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 "Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 header{padding:12px 20px;border-bottom:1px solid var(--line);background:var(--pane);display:flex;gap:16px;align-items:baseline}
 header h1{font-size:17px;margin:0}header small{color:var(--sub)}
 main{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;padding:16px}main>div{min-width:0}
 section{background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px}
-h2{font-size:14px;margin:0 0 10px}h3{font-size:13px;margin:14px 0 6px;color:var(--sub);font-weight:600}
-label{display:block;font-size:12px;color:var(--sub);margin:6px 0 2px}
-input,select{width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:4px;font:inherit;background:#fff}
+h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:18px 0 6px;padding-top:12px;border-top:1px solid var(--line);color:var(--ink);font-weight:700}
+label{display:block;font-size:12.5px;color:#434c5c;margin:8px 0 3px}
+input,select{width:100%;padding:5px 7px;border:1px solid var(--ctl);color:var(--ink);border-radius:4px;font:inherit;background:#fff}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 table.fx{width:100%;border-collapse:collapse}table.fx td{padding:2px 0;font-size:12px}table.fx td:first-child{color:var(--sub);width:58%}
 table.fx input{padding:3px 6px}
 button{font:inherit;padding:7px 14px;border-radius:4px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
-button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):hover{background:var(--acc2);border-color:var(--acc2)}
+button.sec{background:#fff;color:var(--acc)}button.sec:not(:disabled):hover{background:var(--soft)}
+button:disabled,button.sec:disabled{background:#eceff4;border-color:#cfd5df;color:#6b7484;cursor:not-allowed}
 .axis{border:1px solid var(--line);border-radius:4px;padding:8px;margin-bottom:8px}
 .msg{color:var(--bad);font-size:12px;min-height:16px;margin-top:6px}
-.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--acc)}
-.stat{font-size:12px;color:var(--sub)}
+.bar{display:flex;gap:1px;height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:8px 0 6px}.bar i{display:block;height:100%;flex:none;background:var(--ok)}.bar #progf{background:var(--bad)}.bar #progr{background:repeating-linear-gradient(135deg,#d99a3c 0 5px,#efc582 5px 10px)}
+.stat{font-size:12.5px;color:var(--sub)}
 #chart{width:100%;height:420px}
 .tbl{max-height:360px;overflow:auto;margin-top:10px;border:1px solid var(--line)}
-.tbl table{border-collapse:collapse;width:100%;font-size:12px}.tbl th,.tbl td{padding:4px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-.tbl th{position:sticky;top:0;background:#eef1f6;text-align:right}.tbl tr:hover td{background:#f3f6fb;cursor:pointer}
-.tbl tr.sel td{background:#e3ecfa}
+.tbl table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}.tbl th,.tbl td{padding:4px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th{position:sticky;top:0;background:#e4e9f1;text-align:right;z-index:1}.tbl tr:hover td{background:#f3f6fb;cursor:pointer}
+.tbl tr.sel td{background:#d6e4fa;font-weight:600}.tbl tr.sel td:first-child{box-shadow:inset 3px 0 var(--acc)}
 #xlist{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:4px;margin-top:4px;padding:2px 0}
 #xlist label{display:flex;gap:7px;align-items:flex-start;margin:0;padding:4px 8px;color:var(--ink);cursor:pointer;line-height:1.35}#xlist label:hover{background:#f3f6fb}
 #xlist input,.tbl td.ck input,.tbl th.ck input{width:auto;margin:2px 0 0}#xlist small{color:var(--sub);display:block}
@@ -37,9 +39,9 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 .mwarn.danger{display:block;border:1.5px solid var(--bad);background:#fdeaea;color:var(--bad);font-weight:600}
 .mwarn.info{display:block;border:1px solid var(--line);background:#f1f4f9;color:var(--sub)}
 .mwarn.ok{display:block;border:1px solid var(--line);background:transparent;color:var(--sub)}
-.tabs{display:flex;gap:4px}.tab{background:#fff;color:var(--sub);border:1px solid var(--line);padding:4px 12px}.tab.on{background:var(--acc);color:#fff;border-color:var(--acc)}
-.mode{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:4px;margin-top:4px;cursor:pointer;font-size:13px}
-.mode input{width:auto}.mode:has(input:checked){border-color:var(--acc);background:#eef3fc}
+.tabs{display:flex;gap:4px}.tab{background:#fff;color:var(--ink);border:1px solid var(--ctl);white-space:nowrap;padding:4px 12px}.tab:not(.on):hover{background:var(--soft)!important}.tab.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+.mode{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:4px;margin-top:4px;cursor:pointer;font-size:13px;color:var(--ink)}.mode:hover{border-color:var(--ctl)}
+.mode input{width:auto}.mode:has(input:checked){border-color:var(--acc);background:var(--soft)}.mode:has(input[type=radio]:checked){font-weight:600}.mode:has(input:disabled){border-color:var(--line);background:none;color:#6b7484;cursor:not-allowed}
 #cards{display:none;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px}
 #cards div{border:1px solid var(--line);border-radius:4px;padding:8px 10px}#cards b{display:block;font-size:18px;font-weight:600}#cards span{font-size:12px;color:var(--sub)}
 .gwrap{position:relative}.gclose{position:absolute;top:0;right:0;width:22px;height:22px;display:none;align-items:center;justify-content:center;padding:0;border:1px solid var(--line);border-radius:4px;background:#fff;color:#555;font-size:16px;line-height:1;cursor:pointer;z-index:2}.gwrap:hover .gclose,.gclose:focus-visible{display:flex}.gclose:hover{background:#f3f3f3;color:#000}
@@ -47,9 +49,22 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 #upanel{position:absolute;right:20px;top:52px;z-index:8;width:min(440px,calc(100vw - 40px));max-height:75vh;overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:13px}
 #upanel h2{margin:0 0 6px}#upanel ul{margin:2px 0 8px;padding-left:18px}#upanel pre{background:#f1f4f9;padding:8px;border-radius:4px;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto}#upanel code{background:#f1f4f9;padding:1px 4px;border-radius:3px}
 .qi{display:flex;gap:6px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}.qi>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.qi small{display:block;color:var(--sub)}
-.qs{padding:2px 8px!important;font-size:12px!important}
+.qs{padding:3px 9px!important;font-size:12px!important}
+.st-cancelled,.st-queued{color:var(--sub)}.tbl td[class^=st-]{font-weight:600}
+:is(button,input,select,summary,a,tr,label):focus-visible,.tab:focus-visible{outline:3px solid #7ea6ea;outline-offset:1px}.tbl tr:focus-visible{outline-offset:-3px}
+.chart .selpt{stroke:#111827;stroke-width:3}
+.tools{display:flex;gap:8px;align-items:center}.tools>*{flex:none}.tools summary{white-space:nowrap;border-color:var(--ctl)!important}.tools summary:hover,.tools details[open] summary{background:var(--soft)!important}
+.runbar{position:sticky;bottom:0;z-index:3;margin:12px -14px 0;padding:10px 14px 4px;background:var(--pane);border-top:1px solid var(--line);box-shadow:0 -4px 10px rgba(29,35,48,.06)}
+.runbar .msg{min-height:0}.runbar .msg:empty{margin:0}#qbody{margin-top:8px}.runbar button{font-weight:600}.est{font-size:12.5px;margin-bottom:8px;font-variant-numeric:tabular-nums}.est.over{color:var(--bad);font-weight:600}.est b{font-weight:700}
+details.more{margin-top:8px}details.more summary{cursor:pointer;font-size:12.5px;color:var(--acc);width:max-content}
+#conn{display:none;padding:9px 20px;background:var(--bad);color:#fff;font-weight:600;font-size:13px}
+main>div:first-child section{scroll-padding-bottom:110px}
+@media(max-height:560px){.runbar{position:static;box-shadow:none}}
+@media(max-width:1180px){.rhead{flex-wrap:wrap}.tools{flex-wrap:wrap}}
+@media(max-width:900px){header{flex-wrap:wrap;gap:8px 12px}main{grid-template-columns:minmax(0,1fr);padding:10px}.tabs{overflow-x:auto}#xpanel{width:min(400px,86vw)!important}}
 </style></head><body>
 <header><h1>FlashLab HBFSim</h1><nav class="tabs"><button class="tab on" data-m="basic">기본 실행</button><button class="tab" data-m="dev">개발자 모드 · 스윕</button><button class="tab" data-m="store">결과 저장소</button></nav><small id="hdr"></small><button id="upb" class="sec" aria-expanded="false" aria-controls="upanel">업데이트</button></header>
+<div id="conn" role="alert">앱과 연결이 끊겼습니다. HBFSweep 실행 창이 켜져 있는지 확인하세요. 다시 연결되면 이 안내는 사라집니다.</div>
 <div id="upanel" hidden></div>
 <main>
 <div>
@@ -71,14 +86,14 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <div class="row" id="bsp2r" style="display:none"><div><label>시작</label><input id="bt0" type="number" step="any"></div><div><label>끝</label><input id="bt1" type="number" step="any"></div><div><label>간격</label><input id="bt2" type="number" step="any"></div></div>
 <div class="note" id="bsp2n"></div></div>
 <div class="note" id="bspNote"></div>
-<div class="note" id="bnote"></div>
+<details class="more"><summary>논문 설정 설명 보기</summary><div class="note" id="bnote"></div></details>
 <div class="mwarn" id="bwarn" role="status"></div>
 <label class="mode" style="margin:10px 0 0;font-size:12.5px" title="ServeLoop·엔진 결과는 그대로, plane별 읽기·쓰기·지우기와 블록별 지우기 횟수를 점 폴더에 CSV로 남김"><input type="checkbox" id="bcount" style="width:auto">plane·블록별 읽기/쓰기/지우기 횟수 기록</label>
 <label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="접근된 블록의 페이지마다 매체 읽기·쓰기 횟수를 셈. 지우기는 블록 단위라 블록별로 기록. 이 실행만 집계용 엔진 사본을 쓰고 결과값은 그대로"><input type="checkbox" id="bcountpage" style="width:auto">페이지별 횟수까지 (파일이 커짐)</label>
 <label class="mode" style="margin:4px 0 0 40px;font-size:12.5px" title="256페이지의 값이 모두 같은 블록들을 한 묶음으로 적음. 잃는 값은 없고, page_groups.py expand로 원래 파일을 되살릴 수 있음. page_reads.csv 대신 page_reads_groups.csv(묶음마다 페이지 값)와 page_reads_blocks.csv(블록 → 묶음)가 생김"><input type="checkbox" id="bcountgroup" style="width:auto">페이지 값이 같은 블록은 묶어서 저장 (파일이 훨씬 작아짐)</label>
 <label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="점마다 횟수 파일(plane·블록·페이지)을 만든 뒤, 집계에만 쓴 배치 시각별 기록과 엔진 마모 기록을 지움. 결과값, result.json, summary.json은 그대로. 실패한 점은 지우지 않음"><input type="checkbox" id="bcounttrim" style="width:auto" checked>끝나면 횟수 파일만 남기고 집계용 로그 지우기</label>
-<div style="margin-top:12px;display:flex;gap:8px"><button id="bgo">실행</button><button id="bq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button></div>
-<div class="msg" id="bmsg"></div>
+<div class="runbar"><div class="est" id="best"></div><div style="display:flex;gap:8px"><button id="bgo">실행</button><button id="bq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button></div>
+<div class="msg" id="bmsg" role="status"></div></div>
 </section>
 <section id="storePane" style="display:none">
 <h2>결과 저장소</h2>
@@ -87,6 +102,7 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <label class="sec" style="display:inline-block;margin:0;padding:7px 14px;border:1px solid var(--acc);border-radius:4px;color:var(--acc);cursor:pointer">다른 기기 기록 가져오기<input id="stImport" type="file" accept=".json" style="display:none"></label></div>
 <div class="msg" id="stMsg"></div>
 <label>기기</label><select id="stDev"><option value="">전체</option></select>
+<label>기록 찾기 <span id="stCnt"></span></label><input id="stFind" type="search" placeholder="모델, 구성, 날짜로 찾기">
 <div class="note">기록 하나 = 한 기기에서 돌린 스윕 하나. 기기 이름·CPU·병렬 수·점별 시간과 CPU 시간·결과가 함께 저장됩니다. 같은 실험 키 = 기기와 병렬 수를 뺀 설정이 같음(기기 비교용).</div>
 </section>
 <section id="devPane" style="display:none">
@@ -124,9 +140,9 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="접근된 블록의 페이지마다 매체 읽기·쓰기 횟수를 셈. 지우기는 블록 단위라 블록별로 기록. 이 실행만 집계용 엔진 사본을 쓰고 결과값은 그대로"><input type="checkbox" id="dcountpage" style="width:auto">페이지별 횟수까지 (파일이 커짐)</label>
 <label class="mode" style="margin:4px 0 0 40px;font-size:12.5px" title="256페이지의 값이 모두 같은 블록들을 한 묶음으로 적음. 잃는 값은 없고, page_groups.py expand로 원래 파일을 되살릴 수 있음. page_reads.csv 대신 page_reads_groups.csv(묶음마다 페이지 값)와 page_reads_blocks.csv(블록 → 묶음)가 생김"><input type="checkbox" id="dcountgroup" style="width:auto">페이지 값이 같은 블록은 묶어서 저장 (파일이 훨씬 작아짐)</label>
 <label class="mode" style="margin:4px 0 0 20px;font-size:12.5px" title="점마다 횟수 파일(plane·블록·페이지)을 만든 뒤, 집계에만 쓴 배치 시각별 기록과 엔진 마모 기록을 지움. 결과값, result.json, summary.json은 그대로. 실패한 점은 지우지 않음"><input type="checkbox" id="dcounttrim" style="width:auto" checked>끝나면 횟수 파일만 남기고 집계용 로그 지우기</label>
-<div style="margin-top:12px;display:flex;gap:8px"><button id="go">스윕 시작</button><button id="dq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button><button id="stop" class="sec" disabled>중단</button></div>
-<div class="msg" id="msg"></div>
-<div class="note">die 수가 16 이하면 채널 = die 수, 그 이상이면 채널 16 × 채널당 die. 채널 버스 = die 대역폭 × 채널당 die. HBM 대역폭은 핀 속도로 바꿔 넣음 (채널 32 × 64bit). 에너지 값은 열 모델에도 쓰여서, 온도가 스로틀 기준을 넘으면 지연에도 반영됨. 전력 = 시뮬레이터가 센 동적 에너지 ÷ 실행 구간 + 정적 전력(cfg의 스택당 HBF 2 W·HBM 3 W × 스택 수). OCP HBF grade 2의 HBIO 96 GB/s/채널 상한은 그대로라 die 대역폭을 올려도 그 이상은 반영 안 될 수 있음.</div>
+<div class="runbar"><div class="est" id="dest"></div><div style="display:flex;gap:8px"><button id="go">스윕 시작</button><button id="dq" class="sec" title="지금 도는 작업이 끝나면 차례대로 시작">대기열에 추가</button><button id="stop" class="sec" disabled>중단</button></div>
+<div class="msg" id="msg" role="status"></div></div>
+<details class="more"><summary>계산 방식 설명 보기</summary><div class="note">die 수가 16 이하면 채널 = die 수, 그 이상이면 채널 16 × 채널당 die. 채널 버스 = die 대역폭 × 채널당 die. HBM 대역폭은 핀 속도로 바꿔 넣음 (채널 32 × 64bit). 에너지 값은 열 모델에도 쓰여서, 온도가 스로틀 기준을 넘으면 지연에도 반영됨. 전력 = 시뮬레이터가 센 동적 에너지 ÷ 실행 구간 + 정적 전력(cfg의 스택당 HBF 2 W·HBM 3 W × 스택 수). OCP HBF grade 2의 HBIO 96 GB/s/채널 상한은 그대로라 die 대역폭을 올려도 그 이상은 반영 안 될 수 있음.</div></details>
 </section>
 <section id="queuePane" style="margin-top:16px">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">대기열 <span class="stat" id="qcnt"></span></h2><div style="display:flex;gap:6px"><button id="qpause" class="sec qs" style="display:none">일시정지</button><button id="qclear" class="sec qs" style="display:none">비우기</button></div></div>
@@ -135,9 +151,9 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 </div>
 <div>
 <section>
-<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+<div class="rhead" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
 <h2 id="title" style="margin:0">결과</h2>
-<div style="display:flex;gap:8px;align-items:center"><details id="mpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">그래프 결과값 ▾</summary><div id="mlist" style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:4px;padding:8px 10px;width:320px;max-height:360px;overflow:auto;font-size:12px"></div></details><select id="cols" title="그래프 배치" style="width:auto"><option value="1">1열</option><option value="2">2열</option><option value="3">3열</option></select><details id="xpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">내보내기 ▾</summary><div id="xpanel" style="position:absolute;right:0;z-index:6;background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px 12px;width:400px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
+<div class="tools"><details id="mpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">그래프 결과값 <span id="mcnt"></span> ▾</summary><div id="mlist" style="position:absolute;right:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:4px;padding:8px 10px;width:320px;max-height:360px;overflow:auto;font-size:12px"></div></details><select id="cols" title="그래프 배치" style="width:auto"><option value="1">1열</option><option value="2">2열</option><option value="3">3열</option></select><details id="xpick" style="position:relative"><summary class="sec" style="list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:4px;background:#fff">내보내기 ▾</summary><div id="xpanel" style="position:absolute;right:0;z-index:6;background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px 12px;width:400px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
 <label for="xfind">내보낼 결과 · <span id="xcnt"></span></label><input id="xfind" type="search" placeholder="모델, 구성, 날짜로 찾기"><div id="xlist"></div>
 <div style="display:flex;gap:6px;margin:4px 0 6px"><button class="sec qs" id="xall">보이는 것 모두 선택</button><button class="sec qs" id="xnone">선택 해제</button></div>
 <label>저장 폴더 · 앱이 도는 컴퓨터(<span id="xdev"></span>)의 홈 폴더 안</label><div style="display:flex;gap:6px"><input id="xdir" style="flex:1"><button class="sec" id="xdirSave" title="다음에도 이 폴더를 쓰도록 서버에 저장">기본으로</button></div>
@@ -147,8 +163,8 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <label class="mode"><input type="checkbox" id="xsep" style="width:auto">그래프마다 따로</label><label class="mode"><input type="checkbox" id="xgrid" style="width:auto">화면 배치(열 수)대로 한 장</label>
 <div style="display:flex;gap:6px;margin-top:8px"><button id="xgo">폴더에 저장</button><button class="sec" id="xdl">브라우저로 받기</button></div>
 <div class="msg" id="xmsg" style="white-space:pre-wrap;word-break:break-all"></div>
-<div class="note">결과를 여러 개 고르면 폴더에 저장할 때는 결과마다 하위 폴더를 하나씩 만들고, 브라우저로 받을 때는 zip 하나로 받습니다. PDF는 래스터(그림 한 장)입니다. 같은 이름이 있으면 덮어쓰지 않고 _2를 붙이며, 폴더마다 manifest.json에 스윕 id·결과값·시각을 남깁니다. CSV = 점별 인자·결과값 전체, JSON = 스윕 상태 원본. 원격 접속(맥북)이어도 저장은 앱이 도는 컴퓨터에 됩니다. 브라우저로 받기는 브라우저의 다운로드 폴더로 받습니다. Origin = 탭 구분 TXT (1행 이름, 2행 단위, 3행 설명; Origin에서 Import ASCII). RAW = 점별 원본(설정·명령·엔진 결과 JSON·횟수 CSV), 이 기기에서 돈 스윕만.</div></div></details><select id="past" style="width:200px"></select><button id="csv" class="sec" disabled>CSV</button></div></div>
-<div class="bar"><i id="prog" style="width:0"></i></div><div class="stat" id="pstat">스윕을 시작하면 여기 결과가 채워집니다.</div><div id="rbar" role="status"></div>
+<details class="more"><summary>저장 방식 설명 보기</summary><div class="note">결과를 여러 개 고르면 폴더에 저장할 때는 결과마다 하위 폴더를 하나씩 만들고, 브라우저로 받을 때는 zip 하나로 받습니다. PDF는 래스터(그림 한 장)입니다. 같은 이름이 있으면 덮어쓰지 않고 _2를 붙이며, 폴더마다 manifest.json에 스윕 id·결과값·시각을 남깁니다. CSV = 점별 인자·결과값 전체, JSON = 스윕 상태 원본. 원격 접속(맥북)이어도 저장은 앱이 도는 컴퓨터에 됩니다. 브라우저로 받기는 브라우저의 다운로드 폴더로 받습니다. Origin = 탭 구분 TXT (1행 이름, 2행 단위, 3행 설명; Origin에서 Import ASCII). RAW = 점별 원본(설정·명령·엔진 결과 JSON·횟수 CSV), 이 기기에서 돈 스윕만.</div></details></div></details><select id="past" aria-label="지난 스윕 고르기" style="width:200px"></select><button id="csv" class="sec" disabled>CSV</button></div></div>
+<div class="bar"><i id="prog" style="width:0"></i><i id="progf" style="width:0"></i><i id="progr" style="width:0"></i></div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="stat" id="pstat">스윕을 시작하면 여기 결과가 채워집니다. 지난 결과는 오른쪽 위 목록이나 결과 저장소에서 열 수 있습니다.</div><button class="sec qs" id="fillb" style="flex:none" hidden title="이 결과를 돌린 설정을 왼쪽 입력 칸에 그대로 채움 (실행은 하지 않음)">이 설정 불러오기</button></div><div id="rbar" role="status"></div>
 <div id="charts"></div><div id="cards"></div>
 <div class="tbl" id="tbl"></div><div class="tbl" id="stTbl" style="display:none"></div>
 <div id="detail"></div>
@@ -168,6 +184,12 @@ button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:d
 <script>
 const $=id=>document.getElementById(id);let META,CUR=null,SEL=null,timer=null;
 const fmt=v=>v==null?'–':(typeof v!=='number'?v:(Math.abs(v)>=1e6?v.toExponential(3):(Math.abs(v)>=100?v.toFixed(1):(Math.abs(v)>=1?v.toFixed(3):v.toPrecision(3)))));
+// 화면 표시용: 상태 이름, 축 눈금 숫자, 저장된 화면 설정
+const ST={done:'✓ 완료',running:'● 실행 중',queued:'○ 대기',failed:'✕ 실패',invalid:'✕ 설정 오류',cancelled:'– 중단'};
+const RQ={snapshot:'스냅샷',paper:'스냅샷',full:'전체 구동',simple:'간단',engine:'엔진 단독'};
+const fx=v=>typeof v!=='number'?fmt(v):(Math.abs(v)>=1e6||(v!==0&&Math.abs(v)<1e-3))?fmt(v):String(+v.toPrecision(6));
+const mname=l=>l.replace('└','').trim();
+let RECS=[],LIVE=null;
 async function init(){
  META=await (await fetch('/api/meta')).json();
  if(!META.page_counts_ok)['bcountpage','dcountpage'].forEach(i=>{$(i).disabled=true;$(i).parentElement.title='집계용 엔진이 없음: install.sh (Windows는 install.bat)를 다시 실행하면 켜짐';$(i).parentElement.style.opacity=.5;});
@@ -186,7 +208,7 @@ async function init(){
  $('stDev').onchange=renderStore;
  $('bgo').onclick=startBasic;
  ['model','bmodel'].forEach(i=>{const o=[...$(i).options].find(o=>o.value.startsWith('llama31-70b'));if(o)$(i).value=o.value;});
- document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));const m=t.dataset.m;$('basicPane').style.display=m==='basic'?'':'none';$('devPane').style.display=m==='dev'?'':'none';$('storePane').style.display=m==='store'?'':'none';$('stTbl').style.display=m==='store'?'':'none';if(m==='store')loadStore();else clearTimeout(stTimer);});
+ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>{x.classList.toggle('on',x===t);x.setAttribute('aria-pressed',x===t);});const m=t.dataset.m;$('basicPane').style.display=m==='basic'?'':'none';$('devPane').style.display=m==='dev'?'':'none';$('storePane').style.display=m==='store'?'':'none';$('stTbl').style.display=m==='store'?'':'none';if(m==='store')loadStore();else clearTimeout(stTimer);});
  $('workers').value=META.workers;
  $('model').onchange=()=>$('moe').style.display=META.moe[$('model').value]?'grid':'none';
  const opts=Object.entries(META.params);
@@ -195,7 +217,7 @@ async function init(){
   $('a'+i+'p').onchange=()=>{const k=$('a'+i+'p').value;if(k){const d=META.params[k].default;$('a'+i+'s').value=d/2;$('a'+i+'e').value=d;$('a'+i+'t').value=d/2;}refreshFixed();};});
  $('fixed').innerHTML=opts.map(([k,v])=>`<tr id="fr_${k}"><td>${v.label} [${v.unit}]</td><td><input id="f_${k}" type="number" step="any" value="${v.default}"></td></tr>`).join('');
  $('mlist').innerHTML=META.metrics.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center;margin:3px 0;color:var(--ink)"><input type="checkbox" value="${k}" ${k==='tpot_decode_ms'?'checked':''} style="width:auto">${l.trim()}</label>`).join('');
- $('mlist').querySelectorAll('input').forEach(c=>c.onchange=draw);
+ mInit();
  META.metrics.forEach(([k,l])=>$('ovM').add(new Option(l.trim(),k)));$('ovM').value='tpot_decode_ms';
  $('go').onclick=start;$('stop').onclick=stop;$('bq').onclick=()=>qAdd(basicBody(),'bmsg');$('dq').onclick=()=>qAdd(devBody(),'msg');
  // 기본 실행: 종류·코스트·1차원 스윕
@@ -222,14 +244,62 @@ async function init(){
  $('ovRefresh').onclick=ovLoad;$('ovX').onchange=ovRender;$('ovDev').onchange=ovRender;$('ovDraw').onclick=ovDraw;
  $('ovSvg').onclick=()=>{if(!OVSVG)return;dl(new Blob([OVSVG],{type:'image/svg+xml'}),`hbfsweep_overlay_${$('ovM').value}.svg`);};
  $('ovPng').onclick=ovPng;$('rqmode').onchange();ovLoad();
- ['b','d'].forEach(w=>{const pane=$(w==='b'?'basicPane':'devPane');pane.addEventListener('change',()=>memCheck(w));pane.addEventListener('input',e=>{if(e.target.type==='number')memCheck(w);});memCheck(w);});
+ ['b','d'].forEach(w=>{const pane=$(w==='b'?'basicPane':'devPane');pane.addEventListener('change',()=>memCheck(w));pane.addEventListener('input',e=>{if(e.target.type==='number')memCheck(w);});['change','input'].forEach(e=>pane.addEventListener(e,()=>setTimeout(()=>runEst(w))));memCheck(w);runEst(w);});
  $('csv').onclick=()=>CUR&&(location.href='/api/csv?'+curQ());
  
- $('past').add(new Option('이번 세션 스윕',''));META.sweeps.forEach(s=>$('past').add(new Option(s,s)));
+ $('past').add(new Option('지난 스윕 고르기',''));META.sweeps.forEach(s=>$('past').add(new Option(s,s)));
  $('past').onchange=()=>{if($('past').value)load($('past').value)};
- $('a0p').value='hbf_stacks';$('a0p').onchange();
+ $('a0p').value='hbf_stacks';$('a0p').onchange();runEst('d');uiInit();
  qLoad();upInit();
 }
+// 결과값 고르기 창: 찾기, 모두 해제, 고른 값 기억
+const mBoxes=()=>[...$('mlist').querySelectorAll('input[type=checkbox]')];
+function mInit(){try{const p=JSON.parse(localStorage.getItem('hbfsweep_metrics')||'null'),has=mBoxes().map(c=>c.value);if(Array.isArray(p)&&p.some(k=>has.includes(k)))mBoxes().forEach(c=>c.checked=p.includes(c.value));}catch(e){}
+ $('mlist').insertAdjacentHTML('afterbegin','<div style="position:sticky;top:-8px;background:#fff;padding:4px 0 6px;display:flex;gap:6px;z-index:1"><input id="mfind" type="search" placeholder="결과값 찾기" aria-label="결과값 찾기" style="flex:1"><button class="sec qs" id="mnone">모두 해제</button></div>');
+ const ch=()=>{$('mcnt').textContent=`(${pickedMetrics().length})`;try{localStorage.setItem('hbfsweep_metrics',JSON.stringify(pickedMetrics()));}catch(e){}};
+ mBoxes().forEach(c=>c.onchange=()=>{ch();draw();});$('mcnt').textContent=`(${pickedMetrics().length})`;
+ $('mfind').oninput=()=>{const w=$('mfind').value.toLowerCase().split(/\s+/).filter(Boolean);mBoxes().forEach(c=>{const l=c.parentElement;l.style.display=w.every(x=>l.textContent.toLowerCase().includes(x))?'flex':'none';});};
+ $('mnone').onclick=()=>{mBoxes().forEach(c=>c.checked=false);ch();draw();};}
+function uiInit(){
+ document.querySelectorAll('label:not([for])').forEach(l=>{const n=l.nextElementSibling;if(!l.querySelector('input')&&n&&n.id&&/^(INPUT|SELECT)$/.test(n.tagName))l.htmlFor=n.id;});
+ // 열린 창은 바깥을 누르거나 Esc로 닫힘. 저장소에서 기록을 고르는 동안에는 내보내기 창을 열어 둠
+ document.addEventListener('click',e=>['mpick','xpick'].forEach(i=>{const d=$(i);if(d.open&&e.target.isConnected&&!d.contains(e.target)&&!(i==='xpick'&&e.target.closest('#storePane,#stTbl')))d.open=false;}));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')['mpick','xpick'].forEach(i=>{if($(i).open){$(i).open=false;$(i).querySelector('summary').focus();}});});
+ $('stFind').oninput=renderStore;$('fillb').onclick=fillForm;}
+// 실행 전 안내: 점 개수, 한도, 지난 기록으로 본 예상 시간. 서버의 axis_values와 같은 식
+function axCount(a){const s=+a.start,e=+a.end,t=+a.step;if(!(t>0)||e<s||[a.start,a.end,a.step].some(x=>x===''))return 0;const n=Math.floor((e-s)/t+1e-9)+1;
+ if(!['hbf_dies_per_stack','hbf_stacks','hbm_stacks'].includes(a.param)||n>200)return n;return new Set(Array.from({length:n},(_,i)=>Math.round(s+i*t))).size;}
+function runEst(which){const basic=which==='b',el=$(basic?'best':'dest'),b=basic?basicBody():devBody(),ns=b.axes.map(axCount),n=ns.reduce((x,y)=>x*y,1),lim=basic?120:400,w=Math.max(1,+b.workers||1);let bad='';
+ if(!basic&&!ns.length)bad='스윕 축을 하나 이상 고르세요';else if(ns.includes(0))bad='스윕 범위를 확인하세요 (시작 ≤ 끝, 간격 > 0)';
+ else if(ns.some(x=>x>200))bad=`한 축에 점 ${Math.max(...ns)}개: 200개 이하로 줄이세요`;else if(ns[1]>7&&(basic||b.chart==='lines'))bad=`색으로 나누는 값이 ${ns[1]}개: 7개 이하로 줄이세요`;else if(n>lim)bad=`점 ${n}개: ${lim}개 이하로 줄이세요`;
+ el.classList.toggle('over',!!bad);if(bad){el.textContent=bad;return;}
+ let h=`점 <b>${n}</b>개${ns.length>1?` (${ns.join(' × ')})`:''}, 병렬 <b>${w}</b>`;
+ if(basic){const lb=(META.basic_modes.find(m=>m.id===b.basic_mode)||{}).label,q=RECS.find(x=>x.device===META.device&&x.mode==='기본'&&x.final&&x.point_sec_mean&&!(x.counts||{}).failed&&!(x.counts||{}).cancelled&&x.model===b.model&&x.config===lb&&x.workload===b.workload&&x.request_mode===b.request_mode&&x.sim_cost===b.sim_cost&&(b.request_mode!=='engine'||b.basic_mode==='8h'||x.name.includes(`엔진 ${b.scenario}·`)));
+  if(q)h+=`, 예상 약 <b>${hms(Math.ceil(n/w)*q.point_sec_mean)}</b> <span class="stat" title="${new Date(q.started*1000).toLocaleString()}에 같은 설정으로 돌린 기록의 점당 평균 시간으로 계산">(지난 기록 기준)</span>`;}
+ if($(basic?'bwarn':'dwarn').classList.contains('danger'))h+=' <span style="color:var(--bad);font-weight:700">⚠ HBM 넘침</span>';
+ el.innerHTML=h;}
+// 연 결과의 설정을 왼쪽 입력 칸에 채움. 실행은 하지 않음
+function fillForm(){if(!CUR)return;const sp=CUR.spec,basic=sp.mode==='basic',miss=[];
+ const set=(id,v,what)=>{if(v==null)return;const e=$(id);if(e.type==='checkbox'){e.checked=!!v;return;}e.value=v;if(e.tagName==='SELECT'&&e.value!==String(v)){miss.push(what||id);e.selectedIndex=0;}};
+ const axis=(p,ids,a)=>{const v=a?a.values:null;set(p,a?a.param:'','스윕 인자');$(p).onchange();$(p).dispatchEvent(new Event('change'));if(!v)return;const st=v.length>1?+(v[1]-v[0]).toFixed(6):1;
+  if(v.some((x,i)=>Math.abs(x-(v[0]+i*st))>1e-5))miss.push(`${(META.params[a.param]||{label:a.param}).label} 간격(일정하지 않음)`);[v[0],v[v.length-1],st].forEach((x,i)=>$(ids[i]).value=x);};
+ const cnt=i=>{const g=$(i+'trim');set(i,sp.counts||false);set(i+'page',!!sp.page_counts&&!$(i+'page').disabled);set(i+'group',!!sp.page_group);g.checked=sp.trim_logs==null?g.defaultChecked:!!sp.trim_logs;$(i).dispatchEvent(new Event('change',{bubbles:true}));};
+ document.querySelector(`.tab[data-m=${basic?'basic':'dev'}]`).click();
+ if(!CUR.device||CUR.device===META.device)set('workers',sp.workers);
+ const rq=sp.request_mode==='paper'?'snapshot':sp.request_mode;
+ if(basic){set('bmodel',sp.model,'AI 모델');set('bwork',sp.workload,'워크로드');const bm=[...document.querySelectorAll('input[name=bm]')].find(x=>x.value===sp.basic_mode);if(bm)bm.checked=true;else miss.push('메모리 구성');
+  set('bkind',rq,'시뮬레이션 종류');$('bkind').onchange();set('bcost',sp.sim_cost,'시뮬레이션 코스트');set('bscen',sp.scenario,'엔진 시나리오');
+  axis('bsp',['bs0','bs1','bs2'],CUR.axes[0]);if(CUR.axes[0])axis('bsp2',['bt0','bt1','bt2'],CUR.axes[1]);$('bt0').dispatchEvent(new Event('input'));cnt('bcount');}
+ else{set('model',sp.model,'AI 모델');$('model').onchange();set('policy',sp.policy,'HBM 배치');set('rqmode',rq,'요청 방식');$('rqmode').onchange();set('dcost',sp.sim_cost,'시뮬레이션 코스트');set('dwork',sp.workload,'워크로드');set('dscen',sp.scenario,'엔진 시나리오');set('kvcold',sp.kv_cold,'HBM이 차면 KV를');
+  Object.entries({full_n:'full_requests',srate:'sample_rate',eng_steps:'engine_steps',eng_batch:'engine_batch',stream_n:'stream_requests',snap_out:'snap_output_tokens',snap_suf:'snap_suffix_tokens',peak:'peak_tflops',eff:'efficiency'}).forEach(([i,k])=>set(i,sp[k]));
+  const q=sp.requests||{},ro=sp.router||{};set('rq_count',q.count);set('rq_prompt',q.prompt);set('rq_output',q.output);set('rq_rate',q.rate);set('r_hot',ro.hot_experts);set('r_mass',ro.hot_mass);set('r_alpha',ro.alpha);
+  Object.keys(META.params).forEach(k=>set('f_'+k,(sp.fixed||{})[k]));[0,1].forEach(i=>axis(`a${i}p`,[`a${i}s`,`a${i}e`,`a${i}t`],CUR.axes[i]));if(!CUR.axes[1])['s','e','t'].forEach(x=>$('a1'+x).value='');set('dchart',sp.chart||'');cnt('dcount');}
+ const w=basic?'b':'d',m=$(basic?'bmsg':'msg');memCheck(w);setTimeout(()=>runEst(w));
+ m.style.color=miss.length?'':'var(--ok)';m.textContent=miss.length?`설정을 채웠지만 그대로 옮기지 못한 항목이 있습니다: ${miss.join(', ')}. 확인한 뒤 실행하세요.`:'설정을 채웠습니다. 확인한 뒤 실행을 누르세요.';}
+// 지난 스윕 목록: id 대신 날짜와 설정 이름으로 보임
+function pastName(id,started,name){const o=[...$('past').options].find(x=>x.value===id);if(!o)return;const d=new Date(started*1000),z=n=>String(n).padStart(2,'0');o.textContent=`${z(d.getMonth()+1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())} · ${name}`;o.title=id;}
+function recsSeen(rs){RECS=rs;rs.forEach(r=>{if(r.device===META.device)pastName(r.id,r.started,r.name.split(' · ').slice(0,-1).join(' · '));});runEst('b');}
+const markStore=()=>$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.classList.toggle('sel',!!CUR&&CUR.id===tr.dataset.i&&(CUR.device||META.device)===tr.dataset.d));
 function refreshFixed(){Object.keys(META.params).forEach(k=>{$('fr_'+k).style.opacity=([$('a0p').value,$('a1p').value].includes(k))?.35:1});}
 function devBody(){const axes=[0,1].map(i=>$('a'+i+'p').value?{param:$('a'+i+'p').value,start:$('a'+i+'s').value,end:$('a'+i+'e').value,step:$('a'+i+'t').value}:null).filter(Boolean);
  const fixed={};Object.keys(META.params).forEach(k=>fixed[k]=$('f_'+k).value);
@@ -247,16 +317,16 @@ function memCheck(which){clearTimeout(chkT[which]);chkT[which]=setTimeout(async(
  const el=$(which==='b'?'bwarn':'dwarn');let body;try{body=which==='b'?basicBody():devBody();}catch(e){return;}
  const n=chkN[which]=(chkN[which]||0)+1;
  try{const j=await (await fetch('/api/check',{method:'POST',body:JSON.stringify(body)})).json();if(n!==chkN[which])return;
-  el.className='mwarn'+(j.msg&&j.level!=='skip'?' '+j.level:'');el.textContent=j.level==='danger'?'⚠ '+j.msg:(j.msg||'');}catch(e){}},350);}
+  el.className='mwarn'+(j.msg&&j.level!=='skip'?' '+j.level:'');el.textContent=j.level==='danger'?'⚠ '+j.msg:(j.msg||'');runEst(which);}catch(e){}},350);}
 async function start(){
- $('msg').textContent='';
+ $('msg').textContent='';$('msg').style.color='';
  const body=devBody();
  const r=await fetch('/api/start',{method:'POST',body:JSON.stringify(body)});const j=await r.json();
  if(j.error){$('msg').textContent=j.error;return;}
  $('past').add(new Option(j.id,j.id),1);$('past').value=j.id;load(j.id);
 }
 async function startBasic(){
- $('bmsg').textContent='';
+ $('bmsg').textContent='';$('bmsg').style.color='';
  const body=basicBody();
  const r=await fetch('/api/start',{method:'POST',body:JSON.stringify(body)});const j=await r.json();
  if(j.error){$('bmsg').textContent=j.error;return;}
@@ -272,7 +342,7 @@ async function qAdd(body,box){$(box).textContent='';$(box).style.color='';const 
  if(idle&&j.position===1)QFOLLOW=true;setTimeout(qLoad,300);}
 const qGet=async()=>(await fetch('/api/queue')).json();
 async function qOp(op,qid){const j=await post('/api/queue/op',{op,qid});$('qmsg').textContent=j.error||'';qLoad();}
-async function qLoad(){clearTimeout(QT);let q=null;try{q=await qGet();qRender(q);}catch(e){}QT=setTimeout(qLoad,q&&(q.running.length||q.items.length||q.starting)?2000:6000);}
+async function qLoad(){clearTimeout(QT);let q=null;try{q=await qGet();}catch(e){}$('conn').style.display=q||UPGO?'none':'block';if(q)try{qRender(q);}catch(e){console.error(e);}QT=setTimeout(qLoad,q&&(q.running.length||q.items.length||q.starting)?2000:6000);}
 function qRender(q){
  q.running.concat(q.history.map(h=>h.sweep).filter(Boolean)).forEach(s=>{if(!QSEEN.has(s.id)){QSEEN.add(s.id);if(![...$('past').options].some(o=>o.value===s.id))$('past').add(new Option(s.id,s.id),1);}});
  if(QFOLLOW&&q.running.length){QFOLLOW=false;$('past').value=q.running[0].id;load(q.running[0].id);}
@@ -337,7 +407,7 @@ function upRender(v){
  if($('upgo'))$('upgo').onclick=async()=>{$('upgo').disabled=true;if(await upPost('/api/update/apply',{}))UPGO=v.latest;};
  if(v.apply_error||v.restart_needed)UPGO=null;}
 let STORE=[];const XSEL=new Map();
-async function loadStore(){const j=await (await fetch('/api/store')).json();STORE=j.records;
+async function loadStore(){const j=await (await fetch('/api/store')).json();STORE=j.records;recsSeen(STORE);
  const m=j.machine;$('stInfo').textContent=`이 기기: ${m.device} (${m.cpu}, CPU ${m.cpus}개, 메모리 ${m.memory_gb} GB, ${m.os}) · 기록 ${STORE.length}개`;
  const devs=[...new Set(STORE.map(r=>r.device))];const cur=$('stDev').value;$('stDev').innerHTML='<option value="">전체</option>'+devs.map(d=>`<option>${d}</option>`).join('');$('stDev').value=devs.includes(cur)?cur:'';const ids=new Set(STORE.map(xKey));[...XSEL.keys()].forEach(k=>{if(!ids.has(k))XSEL.delete(k);});renderStore();xShow();
  clearTimeout(stTimer);if($('storePane').style.display!=='none')stTimer=setTimeout(loadStore,STORE.some(r=>!r.final&&!r.stopped)?3000:10000);}
@@ -346,17 +416,18 @@ function pageOpt(i){const t=$(i+'trim');return {...($(i).checked&&$(i+'page').ch
 ['bcount','dcount'].forEach(i=>{const c=$(i),p=$(i+'page'),t=$(i+'trim'),u=$(i+'group'),us=()=>{u.disabled=!p.checked;u.parentElement.style.opacity=p.checked?1:.5;};us();[c,p].forEach(x=>x.addEventListener('change',()=>setTimeout(us)));t.disabled=!c.checked;[c,p].forEach(x=>x.addEventListener('change',()=>setTimeout(()=>{t.disabled=!c.checked;})));p.addEventListener('change',()=>{if(p.checked)c.checked=true;});c.addEventListener('change',()=>{if(!c.checked)p.checked=false;});});
 let stTimer=0,recTimer=0;
 function hms(s){if(s==null)return'–';s=Math.round(s);return s>=3600?`${(s/3600)|0}h ${((s%3600)/60)|0}m`:s>=60?`${(s/60)|0}m ${s%60}s`:`${s}s`;}
-function renderStore(){const dv=$('stDev').value;const rs=STORE.filter(r=>!dv||r.device===dv);
+const words=i=>$(i).value.toLowerCase().split(/\s+/).filter(Boolean);
+function recHit(r,w){const t=(r.name+' '+r.id+' '+new Date(r.started*1000).toLocaleString()+' '+r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label).join(' ')).toLowerCase();return w.every(x=>t.includes(x));}
+function renderStore(){const dv=$('stDev').value;const w=words('stFind'),rs=STORE.filter(r=>(!dv||r.device===dv)&&recHit(r,w));$('stCnt').textContent=w.length||dv?`· ${rs.length}/${STORE.length}개`:'';
  let h='<table><tr><th class="ck"><input type="checkbox" id="stAll" title="보이는 기록 모두 선택"></th><th>기기</th><th>시작</th><th>모델</th><th>구분</th><th>구성/배치</th><th>요청 방식</th><th>워크로드</th><th>스윕 축</th><th>점</th><th>병렬</th><th>총 시간</th><th>점당 평균</th><th>CPU 시간</th><th>실험 키</th></tr>';
- rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td class="ck"><input type="checkbox" class="stck" aria-label="${r.id} 선택" ${XSEL.has(xKey(r))?'checked':''}></td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${(r.request_mode||'').replace('paper','snapshot')}</td><td>${r.workload||''}</td><td>${r.axes.map(a=>a[0]+'×'+a[1]).join(', ')||'–'}</td><td>${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${c.cancelled?' (중단 '+c.cancelled+')':''}${r.final?'':r.stopped?' 중단됨':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
- $('stTbl').innerHTML=h+'</table>';$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=e=>{if(!e.target.closest('.ck'))loadRecord(tr.dataset.d,tr.dataset.i);});
+ rs.forEach(r=>{const c=r.counts||{};h+=`<tr data-d="${r.device}" data-i="${r.id}"><td class="ck"><input type="checkbox" class="stck" aria-label="${r.id} 선택" ${XSEL.has(xKey(r))?'checked':''}></td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td><td>${(r.model||'').replace('.json','')}</td><td>${r.mode}</td><td>${r.config||''}</td><td>${RQ[r.request_mode]||esc(r.request_mode||'')}</td><td>${esc(((META.workloads[r.workload]||{}).label||r.workload||'').split(' (')[0])}</td><td>${esc(r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label+' '+a[1]+'점').join(' × '))||'–'}</td><td class="st-${c.failed||c.invalid?'failed':r.final?(c.cancelled?'cancelled':'done'):r.stopped?'cancelled':'running'}">${r.final&&!c.failed&&!c.invalid&&!c.cancelled?'✓ ':''}${c.done||0}/${Object.values(c).reduce((a,b)=>a+b,0)}${c.failed?' (실패 '+c.failed+')':''}${c.cancelled?' (중단 '+c.cancelled+')':''}${r.final?'':r.stopped?' 중단됨':' 진행 중'}</td><td>${r.workers}</td><td>${hms(r.wall_s)}</td><td>${hms(r.point_sec_mean)}</td><td>${hms(r.cpu_s_sum)}</td><td>${(r.experiment_key||'').slice(0,8)}</td></tr>`;});
+ $('stTbl').innerHTML=rs.length?h+'</table>':`<div class="stat" style="padding:14px">${STORE.length?'찾는 조건에 맞는 기록이 없습니다.':'아직 저장된 기록이 없습니다. 스윕을 돌리면 자동으로 쌓입니다.'}</div>`;if(!rs.length)return;markStore();$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=e=>{if(!e.target.closest('.ck'))loadRecord(tr.dataset.d,tr.dataset.i);});
  $('stTbl').querySelectorAll('.stck').forEach(c=>{const d=c.closest('tr').dataset;c.onchange=()=>xPick([{device:d.d,id:d.i}],c.checked);});
  const a=$('stAll');a.checked=rs.length>0&&rs.every(r=>XSEL.has(xKey(r)));a.onchange=()=>xPick(rs,a.checked);}
 // 여러 결과 내보내기: 저장소 표와 내보내기 창이 같은 선택(XSEL)을 씀
 const xKey=r=>r.device+'|'+r.id;
 function xPick(rs,on){rs.forEach(r=>on?XSEL.set(xKey(r),{device:r.device,id:r.id}):XSEL.delete(xKey(r)));xShow();renderStore();}
-function xShown(){const w=$('xfind').value.toLowerCase().split(/\s+/).filter(Boolean);
- return STORE.filter(r=>{const t=(r.name+' '+r.id+' '+new Date(r.started*1000).toLocaleString()+' '+r.axes.map(a=>(META.params[a[0]]||{label:a[0]}).label).join(' ')).toLowerCase();return w.every(x=>t.includes(x));});}
+function xShown(){const w=words('xfind');return STORE.filter(r=>recHit(r,w));}
 function xShow(){const n=XSEL.size,el=$('xlist'),top=el.scrollTop,rs=xShown();
  $('xcnt').textContent=n?`${n}개 선택`:'고르지 않으면 지금 열린 결과';$('stSel').disabled=!n;$('stSel').textContent=n?`선택한 ${n}개 내보내기`:'선택한 결과 내보내기';
  el.innerHTML=rs.map((r,i)=>{const c=r.counts||{},tot=Object.values(c).reduce((a,b)=>a+b,0);
@@ -367,16 +438,21 @@ async function loadRecord(dev,id,re){clearTimeout(recTimer);if(!re){clearInterva
  CUR=recState(r,dev);if(!re)SEL=null;
  if(!r.final&&!r.stopped)recTimer=setTimeout(()=>{if(CUR&&CUR.id===id&&CUR.device===dev&&String(CUR.dir).startsWith('저장소'))loadRecord(dev,id,1);},3000);
  $('pstat').textContent=`${dev} · ${r.id} · ${r.machine.cpu} · 병렬 ${r.workers} · 총 ${hms(r.wall_s)} · 엔진 ServeLoop ${r.engines.serveloop} / HBFSim ${r.engines.hbfsim} / 앱 ${r.engines.app}`;
- $('title').textContent=`저장소 기록: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re)xSubAuto();rShow(r);draw();table();}
+ $('title').textContent=`저장소 기록: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re){xSubAuto();LIVE=null;document.title='HBFSim 스윕';$('past').value=dev===META.device&&[...$('past').options].some(o=>o.value===id)?id:'';}progShow(r.points);$('fillb').hidden=false;markStore();rShow(r);draw();table();}
 async function stop(){if(CUR)await fetch('/api/cancel',{method:'POST',body:JSON.stringify({id:CUR.id})});}
 function load(id){clearInterval(timer);clearTimeout(recTimer);SEL=null;XSUB_EDIT=false;poll(id).then(xSubAuto);timer=setInterval(()=>poll(id),2000);}
+function progShow(ps){const c=k=>100*ps.filter(p=>k.includes(p.status)).length/ps.length;$('prog').style.width=c(['done'])+'%';$('progf').style.width=c(['failed','invalid'])+'%';$('progr').style.width=c(['running'])+'%';}
+// 남은 시간: 끝난 점의 평균 시간 × 남은 점 ÷ 병렬 수 (도는 점은 절반 남은 것으로 봄)
+function eta(s){const d=s.points.filter(p=>p.status==='done'&&p.sec),q=s.points.filter(p=>p.status==='queued').length,u=s.points.filter(p=>p.status==='running').length;if(s.finished||!d.length||!(q+u))return '';
+ const a=d.reduce((x,p)=>x+p.sec,0)/d.length,w=Math.max(1,Math.min(+s.spec.workers||META.workers,q+u));return ` · 남은 시간 약 ${hms(Math.max(a/2,(q+u/2)*a/w))}`;}
 async function poll(id){
  const s=await (await fetch('/api/sweep?id='+id)).json();if(s.error)return;CUR=s;
  const n=s.points.length,c=k=>s.points.filter(p=>p.status===k).length,done=c('done'),fail=c('failed')+c('invalid'),run=c('running');
- $('prog').style.width=(100*(done+fail+c('cancelled'))/n)+'%';
- const el=s.elapsed|0;
- $('pstat').textContent=`${s.id} · 완료 ${done}/${n} · 실행 중 ${run} · 실패 ${fail} · 경과 ${el}s`+(s.resumed?` · 이어서 ${s.resumed.length}회`:'')+(s.finished?' · 종료':'');rShow(s);
+ progShow(s.points);$('fillb').hidden=false;if(!s.finished)LIVE=id;
+ if(LIVE===id)document.title=s.finished?`${fail?`실패 ${fail}`:s.cancelled?'중단':'✓ 완료'} ${done}/${n} · HBFSweep`:`(${done}/${n}) HBFSweep`;else document.title='HBFSim 스윕';
+ $('pstat').textContent=`완료 ${done}/${n} (${Math.floor(100*done/n)}%) · 실행 중 ${run} · 실패 ${fail} · 경과 ${hms(s.elapsed)}${eta(s)} · ${s.id}`+(s.resumed?` · 이어서 ${s.resumed.length}회`:'')+(s.finished?' · 종료':'');rShow(s);
  $('title').textContent=`결과: ${s.spec.model.replace('.json','')} · ${s.spec.basic_label||s.spec.policy||s.spec.placement}${s.spec.request_mode!=='simple'?' · '+(META.workloads[s.spec.workload]||{}).label+' · '+(META.request_modes[s.spec.request_mode]||s.spec.request_mode||'').split(' ')[0]:''}`;
+ pastName(s.id,s.started,$('title').textContent.replace('결과: ',''));markStore();
  $('go').disabled=!s.finished&&!!run;$('stop').disabled=!!s.finished;$('csv').disabled=false;if(s.finished)ovLoad();
  if(s.finished)clearInterval(timer);draw();table();
 }
@@ -385,31 +461,34 @@ function pickedMetrics(){return [...$('mlist').querySelectorAll('input:checked')
 function draw(){
  const box=$('charts');box.innerHTML='';if(!CUR)return;
  const single=CUR.axes.length===0;$('cards').style.display=single?'grid':'none';$('mpick').style.display=single?'none':'';
- if(single){const p=CUR.points[0],m=p.metrics;$('cards').innerHTML=m?META.metrics.filter(([k])=>k!=='hbm_accesses_ftl_map').map(([k,l])=>`<div><span>${l}</span><b>${fmt(m[k])}</b></div>`).join(''):`<div><span>상태</span><b>${p.status}</b></div>`;SEL=0;return;}
+ if(single){const p=CUR.points[0],m=p.metrics;const all=META.metrics.filter(([k])=>k!=='hbm_accesses_ftl_map'),no=m?all.filter(([k])=>m[k]==null):[];$('cards').innerHTML=m?all.filter(([k])=>m[k]!=null).map(([k,l])=>`<div><span>${l}</span><b>${fmt(m[k])}</b></div>`).join('')+(no.length?`<details class="more" style="grid-column:1/-1"><summary>이 실행에서 나오지 않은 결과값 ${no.length}개</summary><span>${no.map(([,l])=>mname(l)).join(' · ')}</span></details>`:''):`<div><span>상태</span><b class="st-${p.status}">${ST[p.status]||p.status}</b></div>`;SEL=0;return;}
  const ms=pickedMetrics();if(!ms.length){box.innerHTML='<div class="stat" style="margin:20px 0">"그래프 결과값"에서 그릴 값을 고르세요.</div>';return;}
  const ml=Object.fromEntries(META.metrics),cols=Math.min(+$('cols').value||1,ms.length);
  box.style.display='grid';box.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`;box.style.columnGap='14px';
  ms.forEach(mk=>{const wrap=document.createElement('div');wrap.className='gwrap';wrap.style.marginTop='10px';wrap.style.minWidth='0';
   wrap.innerHTML=`<button type="button" class="gclose" title="이 그래프 닫기 (그래프 결과값에서 체크 해제)" aria-label="그래프 닫기">×</button><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding-right:26px"><b style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ml[mk].trim()}</b><a href="/api/plot.svg?${curQ()}&metric=${mk}" download="hbfsweep_${CUR.id}_${mk}.svg" style="font-size:12px;color:var(--acc);white-space:nowrap">SVG 저장</a></div>`;
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','chart');svg.style.width='100%';svg.style.height=cols>2?'260px':ms.length>1?'300px':'420px';wrap.appendChild(svg);box.appendChild(wrap);
-  wrap.querySelector('.gclose').onclick=()=>{const c=[...$('mlist').querySelectorAll('input')].find(x=>x.value===mk);if(c){c.checked=false;c.dispatchEvent(new Event('change'));}};
-  drawOne(svg,mk,ml[mk].trim());});
+  wrap.querySelector('.gclose').onclick=()=>{const c=mBoxes().find(x=>x.value===mk);if(c){c.checked=false;c.dispatchEvent(new Event('change'));}};
+  drawOne(svg,mk,mname(ml[mk]));});markSel();
 }
 function drawOne(svg,mk,ml){
  const W=svg.clientWidth,H=svg.clientHeight,L=70,R=110,T=20,B=48,pw=W-L-R,ph=H-T-B;
  const ns='http://www.w3.org/2000/svg',el=(t,a,txt)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;svg.appendChild(e);return e;};
  const val=p=>p.metrics?p.metrics[mk]:null;
+ let lx=-1e9;const xt=(v,x)=>{if(x-lx<44)return;lx=x;el('text',{x,y:T+ph+17,'text-anchor':'middle','font-size':12,fill:'#5d6677'},fx(v));};   // 점이 많으면 겹치는 눈금 글자는 건너뜀
+ if((CUR.axes.length===1||CUR.spec.chart==='lines')&&!CUR.points.some(p=>val(p)!=null)){const wait=CUR.points.some(p=>p.status==='running'||p.status==='queued')&&!CUR.points.some(p=>p.status==='done');
+  el('rect',{x:1,y:1,width:Math.max(0,W-2),height:H-2,rx:6,fill:'#f8f9fb',stroke:'#dfe3ea'});el('text',{x:W/2,y:H/2,'text-anchor':'middle','font-size':14,fill:'#5d6677'},wait?'첫 번째 점을 계산하는 중입니다. 끝나는 대로 그래프가 그려집니다.':CUR.points.some(p=>p.status==='done')?'이 스윕에는 이 결과값이 없습니다. "그래프 결과값"에서 다른 값을 고르세요.':'끝난 점이 없어 그릴 값이 없습니다.');return;}
  if(CUR.axes.length===1){
   const xs=CUR.axes[0].values,pts=CUR.points.map(p=>({x:p.coord[0],y:val(p),p})).filter(d=>d.y!=null);
   const x0=Math.min(...xs),x1=Math.max(...xs);let y0=Math.min(0,...pts.map(d=>d.y)),y1=Math.max(...pts.map(d=>d.y),1e-12);
   const sx=v=>L+(x1===x0?pw/2:(v-x0)/(x1-x0)*pw),sy=v=>T+ph-(v-y0)/(y1-y0||1)*ph;
   for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4;el('line',{x1:L,x2:L+pw,y1:sy(v),y2:sy(v),stroke:'#e6e9ef'});el('text',{x:L-6,y:sy(v)+4,'text-anchor':'end','font-size':11,fill:'#5d6677'},fmt(v));}
-  xs.forEach(v=>el('text',{x:sx(v),y:T+ph+16,'text-anchor':'middle','font-size':11,fill:'#5d6677'},fmt(v)));
+  xs.forEach(v=>xt(v,sx(v)));
   el('line',{x1:L,x2:L+pw,y1:T+ph,y2:T+ph,stroke:'#9aa3b2'});
   el('text',{x:L+pw/2,y:H-8,'text-anchor':'middle','font-size':12,fill:'#1d2330'},lab(CUR.axes[0].param));
   el('text',{x:14,y:T+ph/2,'text-anchor':'middle','font-size':12,fill:'#1d2330',transform:`rotate(-90 14 ${T+ph/2})`},ml);
   if(pts.length)el('polyline',{points:pts.map(d=>sx(d.x)+','+sy(d.y)).join(' '),fill:'none',stroke:'#2f5fb3','stroke-width':2});
-  pts.forEach(d=>{const c=el('circle',{cx:sx(d.x),cy:sy(d.y),r:5,fill:'#2f5fb3',stroke:'#fff','stroke-width':2});hover(c,`${fmt(d.x)} → ${fmt(d.y)}`,d.p);});
+  pts.forEach(d=>{const c=el('circle',{cx:sx(d.x),cy:sy(d.y),r:5,fill:'#2f5fb3',stroke:'#fff','stroke-width':2});hover(c,`${lab(CUR.axes[0].param)} ${fx(d.x)} → ${fmt(d.y)}`,d.p);});
  }else if(CUR.spec.chart==='lines'){
   // 기본 실행 2차원: 가로축 = 주 변수, 색별 선 = 부 변수 값, 오른쪽에 선 끝 이름표
   const xs=CUR.axes[0].values,zs=CUR.axes[1].values,u=META.params[CUR.axes[1].param].unit;
@@ -417,7 +496,7 @@ function drawOne(svg,mk,ml){
   let y0=Math.min(0,...all),y1=Math.max(...all,1e-12);
   const R2=150,pw2=W-L-R2;const sx=v=>L+(x1===x0?pw2/2:(v-x0)/(x1-x0)*pw2),sy=v=>T+12+(ph-12)-(v-y0)/(y1-y0||1)*(ph-12);
   for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4;el('line',{x1:L,x2:L+pw2,y1:sy(v),y2:sy(v),stroke:'#e6e9ef'});el('text',{x:L-6,y:sy(v)+4,'text-anchor':'end','font-size':11,fill:'#5d6677'},fmt(v));}
-  xs.forEach(v=>el('text',{x:sx(v),y:T+ph+16,'text-anchor':'middle','font-size':11,fill:'#5d6677'},fmt(v)));
+  xs.forEach(v=>xt(v,sx(v)));
   el('line',{x1:L,x2:L+pw2,y1:T+ph,y2:T+ph,stroke:'#9aa3b2'});
   el('text',{x:L+pw2/2,y:H-8,'text-anchor':'middle','font-size':12,fill:'#1d2330'},lab(CUR.axes[0].param));
   el('text',{x:14,y:T+ph/2,'text-anchor':'middle','font-size':12,fill:'#1d2330',transform:`rotate(-90 14 ${T+ph/2})`},ml);
@@ -429,9 +508,9 @@ function drawOne(svg,mk,ml){
   const ends=[];
   zs.forEach((z,k)=>{const c=C[k%7],d=CUR.points.filter(p=>p.coord[1]===z&&val(p)!=null).map(p=>({x:p.coord[0],y:val(p),p})).sort((a,b)=>a.x-b.x);
    if(d.length>1)el('polyline',{points:d.map(e=>sx(e.x)+','+sy(e.y)).join(' '),fill:'none',stroke:c,'stroke-width':2});
-   d.forEach(e=>hover(mk2(k,sx(e.x),sy(e.y),c),`${lab(CUR.axes[0].param)} ${fmt(e.x)}, ${META.params[CUR.axes[1].param].label} ${fmt(z)} → ${fmt(e.y)}`,e.p));
+   d.forEach(e=>hover(mk2(k,sx(e.x),sy(e.y),c),`${lab(CUR.axes[0].param)} ${fx(e.x)}, ${META.params[CUR.axes[1].param].label} ${fx(z)} → ${fmt(e.y)}`,e.p));
    if(d.length)ends.push({y:sy(d[d.length-1].y),x:sx(d[d.length-1].x),k,name:`${fz(z)} ${u}`});});
-  ends.sort((a,b)=>a.y-b.y);let prev=-1e9;ends.forEach(e=>{e.ly=Math.max(e.y,prev+15);prev=e.ly;});
+  ends.sort((a,b)=>a.y-b.y);let prev=T+7;ends.forEach(e=>{e.ly=Math.max(e.y,prev+15);prev=e.ly;});
   ends.forEach(e=>{const c=C[e.k%7];el('line',{x1:e.x+7,y1:e.y,x2:L+pw2+14,y2:e.ly,stroke:c,'stroke-width':1});mk2(e.k,L+pw2+22,e.ly,c);
    el('text',{x:L+pw2+32,y:e.ly+4,'font-size':11,fill:'#1d2330'},e.name);});
  }else{
@@ -441,9 +520,9 @@ function drawOne(svg,mk,ml){
   CUR.points.forEach(p=>{const i=xs.indexOf(p.coord[0]),j=ys.indexOf(p.coord[1]),v=val(p);
    const r=el('rect',{x:L+i*cw+1,y:T+(ys.length-1-j)*ch+1,width:cw-2,height:ch-2,fill:v==null?(p.status==='failed'||p.status==='invalid'?'#f3d6d6':'#eef0f3'):col(v),rx:2});
    if(v!=null&&cw>46&&ch>18){const hi2=hi>lo&&(v-lo)/(hi-lo)>.55;el('text',{x:L+i*cw+cw/2,y:T+(ys.length-1-j)*ch+ch/2+4,'text-anchor':'middle','font-size':11,fill:hi2?'#fff':'#1d2330','pointer-events':'none'},fmt(v));}
-   hover(r,`${fmt(p.coord[0])}, ${fmt(p.coord[1])} → ${v==null?p.status:fmt(v)}`,p);});
-  xs.forEach((v,i)=>el('text',{x:L+i*cw+cw/2,y:T+ph+16,'text-anchor':'middle','font-size':11,fill:'#5d6677'},fmt(v)));
-  ys.forEach((v,j)=>el('text',{x:L-6,y:T+(ys.length-1-j)*ch+ch/2+4,'text-anchor':'end','font-size':11,fill:'#5d6677'},fmt(v)));
+   hover(r,`${lab(CUR.axes[0].param)} ${fx(p.coord[0])}, ${lab(CUR.axes[1].param)} ${fx(p.coord[1])} → ${v==null?ST[p.status]||p.status:fmt(v)}`,p);});
+  xs.forEach((v,i)=>xt(v,L+i*cw+cw/2));
+  ys.forEach((v,j)=>{if(j%Math.ceil(14/ch)===0)el('text',{x:L-6,y:T+(ys.length-1-j)*ch+ch/2+4,'text-anchor':'end','font-size':12,fill:'#5d6677'},fx(v));});
   el('text',{x:L+pw/2,y:H-8,'text-anchor':'middle','font-size':12,fill:'#1d2330'},lab(CUR.axes[0].param));
   el('text',{x:14,y:T+ph/2,'text-anchor':'middle','font-size':12,fill:'#1d2330',transform:`rotate(-90 14 ${T+ph/2})`},lab(CUR.axes[1].param));
   if(vs.length){for(let k=0;k<20;k++)el('rect',{x:L+pw+24,y:T+ph-(k+1)*ph/20,width:14,height:ph/20+.5,fill:col(lo+(hi-lo)*k/19)});
@@ -451,15 +530,16 @@ function drawOne(svg,mk,ml){
    el('text',{x:L+pw+24,y:T+ph+16,'font-size':11,fill:'#5d6677'},ml.slice(0,14));}
  }
 }
-function hover(node,txt,p){const tip=$('tip');node.addEventListener('mousemove',e=>{tip.style.display='block';tip.style.left=e.clientX+12+'px';tip.style.top=e.clientY+12+'px';tip.textContent=txt;});
+function hover(node,txt,p){const tip=$('tip');node.dataset.i=p.i;node.addEventListener('mousemove',e=>{tip.style.display='block';tip.textContent=txt;tip.style.left=Math.max(4,Math.min(e.clientX+12,innerWidth-tip.offsetWidth-6))+'px';tip.style.top=Math.min(e.clientY+12,innerHeight-tip.offsetHeight-6)+'px';});
  node.addEventListener('mouseleave',()=>tip.style.display='none');node.addEventListener('click',()=>{SEL=p.i;table();detail();});node.style.cursor='pointer';}
-function table(){
+const markSel=()=>$('charts').querySelectorAll('[data-i]').forEach(n=>{const on=+n.dataset.i===SEL;n.classList.toggle('selpt',on);if(on&&CUR&&(CUR.axes.length===1||CUR.spec.chart==='lines'))n.parentNode.appendChild(n);});   // 겹친 점 위로 올림
+function table(){markSel();const foc=document.activeElement&&document.activeElement.closest('#tbl tr');
  if(!CUR.axes.length){$('tbl').innerHTML='';SEL=0;detail();return;}
  const ax=CUR.axes.map(a=>a.param),cols=['ttft_ms','tpot_decode_ms','tpot_ms','hbm_accesses','hbf_accesses','hbf_page_programs','hbf_avg_writes_per_page','hbf_block_erases','erase_mean','erase_std','erase_max','total_power_w','hbf_dyn_power_w','hbm_dyn_power_w'];
  const ml=Object.fromEntries(META.metrics);
- let h=`<table><tr><th>#</th>${ax.map(k=>`<th>${META.params[k].label}</th>`).join('')}<th>상태</th>${cols.map(k=>`<th>${ml[k].replace(/[└ ]+/,'')}</th>`).join('')}<th>초</th><th>CPU 초</th></tr>`;
- CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fmt(v)}</td>`).join('')}<td class="st-${p.status}">${p.status}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
- $('tbl').innerHTML=h+'</table>';$('tbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=()=>{SEL=+tr.dataset.i;table();detail();});detail();
+ let h=`<table><tr><th>#</th>${ax.map(k=>`<th>${META.params[k].label}</th>`).join('')}<th>상태</th>${cols.map(k=>`<th>${mname(ml[k])}</th>`).join('')}<th>초</th><th>CPU 초</th></tr>`;
+ CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" tabindex="0" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fx(v)}</td>`).join('')}<td class="st-${p.status}">${ST[p.status]||p.status}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
+ $('tbl').innerHTML=h+'</table>';$('tbl').querySelectorAll('tr[data-i]').forEach(tr=>{tr.onclick=()=>{SEL=+tr.dataset.i;table();detail();};tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tr.onclick();}};if(foc&&foc.dataset.i===tr.dataset.i)tr.focus({preventScroll:true});});detail();
 }
 function detail(){
  const d=$('detail');if(SEL==null||!CUR){d.innerHTML='';return;}const p=CUR.points[SEL],m=p.metrics;
@@ -478,13 +558,14 @@ function detail(){
 }
 let OVREC=[],OVSVG=null;
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
-async function ovLoad(){const j=await (await fetch('/api/store')).json();OVREC=j.records.filter(r=>r.final&&r.x_param&&(r.counts||{}).done>0);
+async function ovLoad(){const j=await (await fetch('/api/store')).json();recsSeen(j.records);OVREC=j.records.filter(r=>r.final&&r.x_param&&(r.counts||{}).done>0);
  const xs=[...new Set(OVREC.map(r=>r.x_param))],cx=$('ovX').value;$('ovX').innerHTML=xs.map(x=>`<option value="${x}">${META.params[x]?META.params[x].label+' ['+META.params[x].unit+']':x}</option>`).join('');if(xs.includes(cx))$('ovX').value=cx;
  const ds=[...new Set(OVREC.map(r=>r.device))],cd=$('ovDev').value;$('ovDev').innerHTML='<option value="">전체</option>'+ds.map(d=>`<option>${d}</option>`).join('');$('ovDev').value=ds.includes(cd)?cd:'';ovRender();}
 function ovRender(){const x=$('ovX').value,dv=$('ovDev').value,rs=OVREC.filter(r=>r.x_param===x&&(!dv||r.device===dv));
  if(!rs.length){$('ovList').innerHTML='<div class="stat" style="padding:10px">합칠 1차원 스윕 결과가 아직 없습니다.</div>';return;}
+ const keep=Object.fromEntries([...$('ovList').querySelectorAll('tr[data-i]')].map(tr=>[tr.dataset.d+'|'+tr.dataset.i,[tr.querySelector('.ovc').checked,tr.querySelector('.ovn').value]]));
  let h='<table><tr><th></th><th style="text-align:left">이름 (그래프 이름표)</th><th>점</th><th>기기</th><th>시작</th></tr>';
- rs.forEach(r=>{h+=`<tr data-d="${r.device}" data-i="${r.id}"><td><input type="checkbox" class="ovc" style="width:auto"></td><td style="text-align:left"><input class="ovn" value="${(r.name||'').replace(/"/g,'&quot;')}" style="width:100%;font-size:12px;padding:2px 4px"></td><td>${(r.counts||{}).done}</td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td></tr>`;});
+ rs.forEach(r=>{h+=`<tr data-d="${r.device}" data-i="${r.id}"><td><input type="checkbox" class="ovc" aria-label="합치기에 넣기" style="width:auto" ${(keep[xKey(r)]||[])[0]?'checked':''}></td><td style="text-align:left"><input class="ovn" value="${esc((keep[xKey(r)]||[0,r.name||''])[1])}" style="width:100%;font-size:12px;padding:2px 4px"></td><td>${(r.counts||{}).done}</td><td>${r.device}</td><td>${new Date(r.started*1000).toLocaleString()}</td></tr>`;});
  $('ovList').innerHTML=h+'</table>';
  $('ovList').querySelectorAll('.ovc').forEach(c=>c.onchange=()=>{const n=$('ovList').querySelectorAll('.ovc:checked').length;if(n>7){c.checked=false;$('ovMsg').textContent='한 그래프에 최대 7개까지 합칠 수 있습니다.';}else $('ovMsg').textContent='';});}
 async function ovDraw(){const rows=[...$('ovList').querySelectorAll('tr[data-i]')].filter(tr=>tr.querySelector('.ovc').checked);
