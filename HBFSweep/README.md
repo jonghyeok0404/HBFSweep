@@ -56,6 +56,13 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
 
+## 0.8.6: 화면 가시성과 편의 기능 (2026-12-23)
+- `index.html`만 바뀜. 기능 위치, 서버 API, 시작할 때 보내는 요청 내용은 0.8.5와 같음.
+- 이 설정 불러오기: 연 결과의 설정을 왼쪽 입력 칸에 채움 (실행은 하지 않음). 간격이 일정하지 않은 축이나 이 버전에 없는 값은 알려 줌.
+- 실행 버튼 위에 점 개수와 한도 안내. 기본 실행은 이 기기에 같은 설정의 끝난 기록이 있으면 그 점당 평균 시간으로 예상 시간을 보임.
+- 남은 시간 = 끝난 점의 평균 시간 × 남은 점 ÷ 병렬 수 (도는 점은 절반 남은 것으로 봄).
+- 고른 그래프 결과값은 브라우저에 저장됨 (`hbfsweep_metrics`).
+
 ## 0.8.5: 페이지 값이 같은 블록 묶어서 저장 (2026-12-23)
 - "페이지별 횟수까지" 아래 "페이지 값이 같은 블록은 묶어서 저장"(기본 꺼짐, API `page_group`). 256페이지의 값이 모두 같은 블록들을 한 묶음으로 적어 파일을 줄임. 잃는 값은 없고 결과값도 같음.
 - `page_reads.csv` 대신 `page_reads_groups.csv`(묶음마다 블록 수와 페이지 값)와 `page_reads_blocks.csv`(`block_in_plane`, `plane_first`~`plane_last`, `group`)가 생김. 쓰기도 `page_programs_groups.csv`, `page_programs_blocks.csv`. 나머지 횟수 파일은 같음.
