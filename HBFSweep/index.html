@@ -189,7 +189,7 @@ const ST={done:'✓ 완료',running:'● 실행 중',queued:'○ 대기',failed:
 const RQ={snapshot:'스냅샷',paper:'스냅샷',full:'전체 구동',simple:'간단',engine:'엔진 단독'};
 const fx=v=>typeof v!=='number'?fmt(v):(Math.abs(v)>=1e6||(v!==0&&Math.abs(v)<1e-3))?fmt(v):String(+v.toPrecision(6));
 const mname=l=>l.replace('└','').trim();
-let RECS=[],LIVE=null;
+let LIVE=null;
 async function init(){
  META=await (await fetch('/api/meta')).json();
  if(!META.page_counts_ok)['bcountpage','dcountpage'].forEach(i=>{$(i).disabled=true;$(i).parentElement.title='집계용 엔진이 없음: install.sh (Windows는 install.bat)를 다시 실행하면 켜짐';$(i).parentElement.style.opacity=.5;});
@@ -269,13 +269,21 @@ function uiInit(){
 // 실행 전 안내: 점 개수, 한도, 지난 기록으로 본 예상 시간. 서버의 axis_values와 같은 식
 function axCount(a){const s=+a.start,e=+a.end,t=+a.step;if(!(t>0)||e<s||[a.start,a.end,a.step].some(x=>x===''))return 0;const n=Math.floor((e-s)/t+1e-9)+1;
  if(!['hbf_dies_per_stack','hbf_stacks','hbm_stacks'].includes(a.param)||n>200)return n;return new Set(Array.from({length:n},(_,i)=>Math.round(s+i*t))).size;}
+// 예상 시간은 서버가 구동 시간 모음(runtimes.csv)에서 조건이 비슷한 기록을 찾아 계산. 입력이 멈추면 한 번 묻고, 답이 오면 다시 그림
+const EST={b:{},d:{}},ESTT={};
+const rng=e=>{const a=hms(e.lo),z=hms(e.hi);return a===z?a:`${a} ~ ${z}`;};
+function estHtml(w,b){const k=JSON.stringify(b),E=EST[w];
+ if(E.k!==k){E.k=k;E.r=null;clearTimeout(ESTT[w]);ESTT[w]=setTimeout(async()=>{let r;try{r=await (await fetch('/api/estimate',{method:'POST',body:k})).json();}catch(e){r={error:String(e)};}if(E.k===k){E.r=r;runEst(w);}},400);}
+ const r=E.r;if(!r||r.error)return '';
+ if(r.level==='none')return ', <span class="stat">예상 시간 없음 (비슷한 기록이 없어 근거 부족)</span>';
+ const weak=r.level==='weak',tip=`이 컴퓨터에서 돌린 기록 ${r.records}점(스윕 ${r.sweeps}개)으로 계산. 가운데값 ${hms(r.mid)}. 다른 작업과 겹치면 더 걸림`;
+ return `, 예상 <b>${rng(r)}</b> <span class="stat" title="${tip}"${weak?' style="color:var(--run)"':''}>(${weak?'근거 부족: '+r.why.join(', '):`스윕 ${r.sweeps}개 기록 기준`})</span>${r.busy?' <span class="stat">· 지금 다른 스윕이 도는 중</span>':''}`;}
 function runEst(which){const basic=which==='b',el=$(basic?'best':'dest'),b=basic?basicBody():devBody(),ns=b.axes.map(axCount),n=ns.reduce((x,y)=>x*y,1),lim=basic?120:400,w=Math.max(1,+b.workers||1);let bad='';
  if(!basic&&!ns.length)bad='스윕 축을 하나 이상 고르세요';else if(ns.includes(0))bad='스윕 범위를 확인하세요 (시작 ≤ 끝, 간격 > 0)';
  else if(ns.some(x=>x>200))bad=`한 축에 점 ${Math.max(...ns)}개: 200개 이하로 줄이세요`;else if(ns[1]>7&&(basic||b.chart==='lines'))bad=`색으로 나누는 값이 ${ns[1]}개: 7개 이하로 줄이세요`;else if(n>lim)bad=`점 ${n}개: ${lim}개 이하로 줄이세요`;
  el.classList.toggle('over',!!bad);if(bad){el.textContent=bad;return;}
  let h=`점 <b>${n}</b>개${ns.length>1?` (${ns.join(' × ')})`:''}, 병렬 <b>${w}</b>`;
- if(basic){const lb=(META.basic_modes.find(m=>m.id===b.basic_mode)||{}).label,q=RECS.find(x=>x.device===META.device&&x.mode==='기본'&&x.final&&x.point_sec_mean&&!(x.counts||{}).failed&&!(x.counts||{}).cancelled&&x.model===b.model&&x.config===lb&&x.workload===b.workload&&x.request_mode===b.request_mode&&x.sim_cost===b.sim_cost&&(b.request_mode!=='engine'||b.basic_mode==='8h'||x.name.includes(`엔진 ${b.scenario}·`)));
-  if(q)h+=`, 예상 약 <b>${hms(Math.ceil(n/w)*q.point_sec_mean)}</b> <span class="stat" title="${new Date(q.started*1000).toLocaleString()}에 같은 설정으로 돌린 기록의 점당 평균 시간으로 계산">(지난 기록 기준)</span>`;}
+ h+=estHtml(which,b);
  if($(basic?'bwarn':'dwarn').classList.contains('danger'))h+=' <span style="color:var(--bad);font-weight:700">⚠ HBM 넘침</span>';
  el.innerHTML=h;}
 // 연 결과의 설정을 왼쪽 입력 칸에 채움. 실행은 하지 않음
@@ -293,12 +301,12 @@ function fillForm(){if(!CUR)return;const sp=CUR.spec,basic=sp.mode==='basic',mis
  else{set('model',sp.model,'AI 모델');$('model').onchange();set('policy',sp.policy,'HBM 배치');set('rqmode',rq,'요청 방식');$('rqmode').onchange();set('dcost',sp.sim_cost,'시뮬레이션 코스트');set('dwork',sp.workload,'워크로드');set('dscen',sp.scenario,'엔진 시나리오');set('kvcold',sp.kv_cold,'HBM이 차면 KV를');
   Object.entries({full_n:'full_requests',srate:'sample_rate',eng_steps:'engine_steps',eng_batch:'engine_batch',stream_n:'stream_requests',snap_out:'snap_output_tokens',snap_suf:'snap_suffix_tokens',peak:'peak_tflops',eff:'efficiency'}).forEach(([i,k])=>set(i,sp[k]));
   const q=sp.requests||{},ro=sp.router||{};set('rq_count',q.count);set('rq_prompt',q.prompt);set('rq_output',q.output);set('rq_rate',q.rate);set('r_hot',ro.hot_experts);set('r_mass',ro.hot_mass);set('r_alpha',ro.alpha);
-  Object.keys(META.params).forEach(k=>set('f_'+k,(sp.fixed||{})[k]));[0,1].forEach(i=>axis(`a${i}p`,[`a${i}s`,`a${i}e`,`a${i}t`],CUR.axes[i]));if(!CUR.axes[1])['s','e','t'].forEach(x=>$('a1'+x).value='');set('dchart',sp.chart||'');cnt('dcount');}
+  Object.keys(META.params).forEach(k=>set('f_'+k,(sp.fixed||{})[k]??META.params[k].default));[0,1].forEach(i=>axis(`a${i}p`,[`a${i}s`,`a${i}e`,`a${i}t`],CUR.axes[i]));if(!CUR.axes[1])['s','e','t'].forEach(x=>$('a1'+x).value='');set('dchart',sp.chart||'');cnt('dcount');}
  const w=basic?'b':'d',m=$(basic?'bmsg':'msg');memCheck(w);setTimeout(()=>runEst(w));
  m.style.color=miss.length?'':'var(--ok)';m.textContent=miss.length?`설정을 채웠지만 그대로 옮기지 못한 항목이 있습니다: ${miss.join(', ')}. 확인한 뒤 실행하세요.`:'설정을 채웠습니다. 확인한 뒤 실행을 누르세요.';}
 // 지난 스윕 목록: id 대신 날짜와 설정 이름으로 보임
 function pastName(id,started,name){const o=[...$('past').options].find(x=>x.value===id);if(!o)return;const d=new Date(started*1000),z=n=>String(n).padStart(2,'0');o.textContent=`${z(d.getMonth()+1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())} · ${name}`;o.title=id;}
-function recsSeen(rs){RECS=rs;rs.forEach(r=>{if(r.device===META.device)pastName(r.id,r.started,r.name.split(' · ').slice(0,-1).join(' · '));});runEst('b');}
+function recsSeen(rs){rs.forEach(r=>{if(r.device===META.device)pastName(r.id,r.started,r.name.split(' · ').slice(0,-1).join(' · '));});EST.b.k=EST.d.k=null;runEst('b');runEst('d');}
 const markStore=()=>$('stTbl').querySelectorAll('tr[data-i]').forEach(tr=>tr.classList.toggle('sel',!!CUR&&CUR.id===tr.dataset.i&&(CUR.device||META.device)===tr.dataset.d));
 function refreshFixed(){Object.keys(META.params).forEach(k=>{$('fr_'+k).style.opacity=([$('a0p').value,$('a1p').value].includes(k))?.35:1});}
 function devBody(){const axes=[0,1].map(i=>$('a'+i+'p').value?{param:$('a'+i+'p').value,start:$('a'+i+'s').value,end:$('a'+i+'e').value,step:$('a'+i+'t').value}:null).filter(Boolean);
@@ -443,7 +451,8 @@ async function stop(){if(CUR)await fetch('/api/cancel',{method:'POST',body:JSON.
 function load(id){clearInterval(timer);clearTimeout(recTimer);SEL=null;XSUB_EDIT=false;poll(id).then(xSubAuto);timer=setInterval(()=>poll(id),2000);}
 function progShow(ps){const c=k=>100*ps.filter(p=>k.includes(p.status)).length/ps.length;$('prog').style.width=c(['done'])+'%';$('progf').style.width=c(['failed','invalid'])+'%';$('progr').style.width=c(['running'])+'%';}
 // 남은 시간: 끝난 점의 평균 시간 × 남은 점 ÷ 병렬 수 (도는 점은 절반 남은 것으로 봄)
-function eta(s){const d=s.points.filter(p=>p.status==='done'&&p.sec),q=s.points.filter(p=>p.status==='queued').length,u=s.points.filter(p=>p.status==='running').length;if(s.finished||!d.length||!(q+u))return '';
+function eta(s){const d=s.points.filter(p=>p.status==='done'&&p.sec),q=s.points.filter(p=>p.status==='queued').length,u=s.points.filter(p=>p.status==='running').length;if(s.finished||!(q+u))return '';
+ if(!d.length){const e=s.est;if(!e||e.level==='none')return '';const l=Math.max(0,e.lo-s.elapsed),h=e.hi-s.elapsed;return h<=0?' · 예상보다 오래 걸리는 중':` · 남은 시간 ${rng({lo:l,hi:h})}${e.level==='weak'?' (근거 부족)':''}`;}
  const a=d.reduce((x,p)=>x+p.sec,0)/d.length,w=Math.max(1,Math.min(+s.spec.workers||META.workers,q+u));return ` · 남은 시간 약 ${hms(Math.max(a/2,(q+u/2)*a/w))}`;}
 async function poll(id){
  const s=await (await fetch('/api/sweep?id='+id)).json();if(s.error)return;CUR=s;

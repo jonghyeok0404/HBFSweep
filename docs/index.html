@@ -55,8 +55,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 <div>
 <h1>HBFSweep</h1>
 <p class="lead">HBM과 HBF를 몇 개씩 쓸지, 읽기와 쓰기 속도가 얼마일지 바꿔 가며 LLM 추론 성능을 비교하는 시뮬레이션 앱입니다.</p>
-<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.6.zip">HBFSweep 0.8.6 받기</a>
-<div class="meta">2026-12-23 · ZIP 128 KB · Windows 10/11, Mac · 계정 필요 없음</div>
+<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.7.zip">HBFSweep 0.8.7 받기</a>
+<div class="meta">2026-12-23 · ZIP 135 KB · Windows 10/11, Mac · 계정 필요 없음</div>
 </div>
 <div class="pkg">
 <svg viewBox="0 0 420 230" role="img" aria-label="GPU 양쪽에 메모리 스택 8개를 놓은 구성도"><rect x="1" y="1" width="418" height="228" rx="8" fill="none" stroke="var(--line)" stroke-width="2"/><rect x="130" y="22" width="160" height="186" rx="4" fill="var(--die)"/><text x="210" y="121" text-anchor="middle" fill="#fff" font-size="19" font-weight="650">GPU</text><g id="stacks"></g></svg>
@@ -97,6 +97,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 
 <section id="changes">
 <h2>바뀐 점</h2>
+<div class="rel"><div><b>0.8.7</b><time datetime="2026-12-23">2026-12-23</time></div><ul><li>실행 전 예상 시간: 이 컴퓨터에서 돌린 비슷한 기록으로 범위를 표시 (기본 실행, 개발자 모드). 비슷한 기록이 없으면 &#x27;예상 시간 없음&#x27;</li><li>구동 시간 기록: 스윕이 끝날 때 옵션과 구동 시간을 앱 폴더의 runtimes/runtimes.csv에 저장. 결과를 지우거나 업데이트해도 남고, 밖으로 보내지 않음</li><li>첫 점이 끝나기 전에도 남은 시간 표시</li><li>고침: 이 설정 불러오기에서 기록에 없는 고정값 자리에 이전 값이 남던 문제</li></ul></div>
 <div class="rel"><div><b>0.8.6</b><time datetime="2026-12-23">2026-12-23</time></div><ul><li>화면 가시성 개선: 실행 버튼 항상 보이기, 또렷한 입력 칸과 글자, 한글 상태 표시, 진행 막대 구분 (기능 위치는 그대로)</li><li>이 설정 불러오기: 지난 결과의 설정을 입력 칸에 다시 채우기</li><li>실행 전 점 개수와 예상 시간, 실행 중 남은 시간과 탭 제목 진행률 표시</li><li>결과값과 저장소 기록 찾기, 지난 스윕 목록을 날짜와 설정 이름으로 표시</li></ul></div>
 <div class="rel"><div><b>0.8.5</b><time datetime="2026-12-23">2026-12-23</time></div><ul><li>페이지별 횟수: 페이지 값이 같은 블록을 묶어 저장하는 옵션 (파일이 훨씬 작아짐, 원래 파일로 되돌릴 수 있음)</li></ul></div>
 <div class="rel"><div><b>0.8.4</b><time datetime="2026-12-22">2026-12-22</time></div><ul><li>중단했거나 앱이 꺼져 멈춘 스윕을 남은 점부터 이어서 돌리기 (실패한 점만 다시 돌리기 포함)</li></ul></div>

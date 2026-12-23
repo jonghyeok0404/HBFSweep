@@ -1,4 +1,4 @@
-HBFSweep 0.8.6 - Windows 설치
+HBFSweep 0.8.7 - Windows 설치
 
 경로에 한글·공백이 없는 곳에 풀기 (예: C:\HBFSweep)
 

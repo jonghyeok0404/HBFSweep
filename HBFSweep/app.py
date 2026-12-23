@@ -4,7 +4,7 @@
 실행:  python3 app.py [--port 8781] [--workers 4]
 브라우저: http://127.0.0.1:8781
 """
-import argparse, plot, engine_mode, export, counts, jobqueue, updater, csv, hashlib, io, itertools, json, os, platform, re, signal, socket, shutil, subprocess, sys, tempfile, threading, time, uuid
+import argparse, runtimes, plot, engine_mode, export, counts, jobqueue, updater, csv, hashlib, io, itertools, json, os, platform, re, signal, socket, shutil, subprocess, sys, tempfile, threading, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -23,7 +23,7 @@ REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent 
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.6"
+APP_VERSION = "0.8.7"
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
 APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
 GiB = 1 << 30
@@ -470,11 +470,14 @@ class Sweep:
 
     def _run(self):
         self._save()                      # 시작하자마자 저장소에 기록(진행 중)
+        if not getattr(self, "resumed", None):
+            self.est = estimate_quiet(self)       # 첫 점이 끝나기 전의 남은 시간 표시용 (기록에는 남기지 않음)
         todo = [p for p in self.points if p["status"] == "queued"]
         with ThreadPoolExecutor(max_workers=self.workers) as ex:
             list(ex.map(self._one, todo))
         self.finished = time.time()
         self._save()
+        record_runtimes()
 
     def _exec(self, pt, d, name, cmd, env=None):
         """하위 프로세스 하나 실행 (새 세션 = 중단 시 이 그룹 PID만 종료)."""
@@ -810,6 +813,57 @@ def store_write(st, workers):
     tmp = d / f".{st['id']}.tmp"
     tmp.write_text(json.dumps(rec, ensure_ascii=False))
     tmp.replace(d / f"{st['id']}.json")
+
+
+# ---- 0.8.7: 구동 시간 자동 기록과 예상 시간 (runtimes.py). 여기서 무엇이 실패해도 스윕과 결과에는 영향이 없어야 함 ----
+def record_runtimes():
+    """끝난 스윕의 옵션·병렬 수·시간을 구동 시간 모음(앱 폴더의 runtimes/)에 합침. 이 컴퓨터에만 저장."""
+    try:
+        runtimes.collect(STORE, log=lambda *a: print("구동 시간 기록:", *a, flush=True))
+    except Exception as e:  # noqa: BLE001
+        print("구동 시간 기록 실패 (결과에는 영향 없음):", e, flush=True)
+
+
+RT_CACHE = {}
+
+
+def runtime_rows():
+    f = runtimes.folder() / "runtimes.csv"
+    k = (str(f), f.stat().st_mtime_ns) if f.exists() else None
+    if RT_CACHE.get("k") != k or not k:
+        RT_CACHE.update(rows=list(runtimes.load(f.parent).values()), k=k)
+    return RT_CACHE["rows"]
+
+
+def estimate_sweep(s):
+    """만들어 둔 스윕(실행 전)의 예상 시간. 점마다 조건이 비슷한 기록을 찾아 병렬 수대로 쌓음."""
+    pts = [p for p in s.points if p["status"] in ("queued", "running")]
+    m, e = machine_info(), engine_versions()
+    want = list(runtimes.from_record("official", {"device": DEVICE, "id": s.id, "machine": m, "engines": e, "spec": s.spec, "points": pts, "workers": s.workers}))
+    return {**runtimes.estimate_rows(want, runtime_rows(), s.workers, m.get("cpu"), DEVICE), "points": len(pts)}
+
+
+def estimate_quiet(s):
+    try:
+        return estimate_sweep(s)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+class Plan(Sweep):
+    """예상 시간 계산용: 설정을 점으로 펼치기만 하고 요청·트레이스 파일은 만들지 않음."""
+    def _init_common(self, spec, workers):
+        pass
+
+
+def estimate_preview(spec):
+    s = Plan.__new__(Plan)
+    try:
+        s.__init__(spec, clamp_workers(spec), dry=True)
+        return {**estimate_sweep(s), "busy": bool(running_sweeps())}
+    finally:
+        if getattr(s, "dir", None):
+            shutil.rmtree(s.dir.parent, ignore_errors=True)
 
 
 def store_list():
@@ -1229,7 +1283,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(UPD.view())
         if u.path == "/api/sweep":
             s = SWEEPS.get(q.get("id", [""])[0])
-            return self._json({**s.state(), "elapsed": round(active_s(vars(s)), 1), "resume": resumable(s)}) if s else self._json({"error": "없음"}, 404)
+            return self._json({**s.state(), "elapsed": round(active_s(vars(s)), 1), "resume": resumable(s), "est": getattr(s, "est", None)}) if s else self._json({"error": "없음"}, 404)
         if u.path == "/api/plot.svg":
             st, s = state_of(q); mk = q.get("metric", ["tpot_ms"])[0]
             ml = dict(METRICS).get(mk)
@@ -1374,6 +1428,11 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
             SWEEPS[s.id] = s
             return self._json({"id": s.id})
+        if self.path == "/api/estimate":          # 0.8.7: 실행 전 예상 시간
+            try:
+                return self._json(estimate_preview(body))
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)[:300]})
         if self.path == "/api/check":
             try:
                 return self._json(check_memory(body))
@@ -1562,6 +1621,7 @@ def main():
                               busy=lambda: bool(running_sweeps()) or UPD.st["applying"] or UPD.st["restart_needed"])
     SERVER = ThreadingHTTPServer((ARGS.host, ARGS.port), H)
     QUEUE.start(); UPD.start()
+    threading.Thread(target=record_runtimes, daemon=True).start()      # 앱이 꺼져 기록하지 못한 스윕을 켤 때 합침
     SERVER.serve_forever()
     SERVER.server_close()
     if RESTART:
