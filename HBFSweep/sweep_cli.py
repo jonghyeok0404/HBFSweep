@@ -14,11 +14,13 @@ from pathlib import Path
 
 PARAM_ALIAS = {"hbf_cap": "hbf_cap_gib", "die_bw": "hbf_die_bw_gbs", "dies": "hbf_dies_per_stack", "stacks": "hbf_stacks",
                "hbm_stacks": "hbm_stacks", "hbm_cap": "hbm_cap_gib", "hbm_bw": "hbm_bw_gbs", "tR": "hbf_read_us", "tPROG": "hbf_program_us",
-               "tBERS": "hbf_erase_ms", "e_read": "hbf_read_pj_bit", "e_prog": "hbf_program_pj_bit", "e_erase": "hbf_erase_uj_block"}
+               "tBERS": "hbf_erase_ms", "e_read": "hbf_read_pj_bit", "e_prog": "hbf_program_pj_bit", "e_erase": "hbf_erase_uj_block",
+               "R_hbf": "hbf_thermal_r", "R_hbm": "hbm_thermal_r"}
 METRIC_ALIAS = {"ttft": "ttft_ms", "tpot": "tpot_decode_ms", "tpot_req": "tpot_ms", "hbm": "hbm_accesses", "hbf": "hbf_accesses", "wpp": "hbf_avg_writes_per_page",
                 "writes": "hbf_page_programs", "erases": "hbf_block_erases", "erase_mean": "erase_mean", "erase_std": "erase_std",
                 "erase_max": "erase_max", "power": "total_power_w", "hbf_power": "hbf_dyn_power_w", "hbm_power": "hbm_dyn_power_w",
-                "energy_tok": "energy_per_token_mj", "tput": "throughput_tok_s"}
+                "energy_tok": "energy_per_token_mj", "tput": "throughput_tok_s",
+                "T_hbf": "hbf_peak_c", "T_hbm": "hbm_peak_c"}
 
 
 def call(url, body=None):

@@ -64,6 +64,9 @@ def patched(self, *a, **k):
 
 
 ss.SimulationSession.__init__ = patched
+if os.environ.get("HBFSWEEP_PROGRESS"):      # 전체 구동: 진행률도 기록
+    import run_progress
+    run_progress.install(d)
 sys.argv = ["serveloop"] + argv
 code = 0
 try:
