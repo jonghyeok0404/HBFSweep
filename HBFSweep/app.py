@@ -5,6 +5,7 @@
 브라우저: http://127.0.0.1:8781
 """
 import argparse, runtimes, plot, engine_mode, export, counts, jobqueue, updater, csv, hashlib, io, itertools, json, os, platform, re, signal, socket, shutil, subprocess, sys, tempfile, threading, time, uuid
+import run_progress  # noqa: E402  (0.8.8)
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -23,7 +24,7 @@ REF_POLICY = Path(os.environ.get("HBFSWEEP_REF_POLICY", SIMULATOR.parent.parent 
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.7"
+APP_VERSION = "0.8.9"
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
 APP_NAME = "HBFSweep"          # 배포 저장소의 폴더 이름
 GiB = 1 << 30
@@ -43,7 +44,11 @@ PARAMS = {   # 개발자 모드. 기본값 = FlashLab 논문 2H6F (HBM4 48 GiB·
     "hbf_read_pj_bit":   {"label": "HBF 읽기 에너지", "unit": "pJ/bit", "default": 8},
     "hbf_program_pj_bit": {"label": "HBF 쓰기 에너지", "unit": "pJ/bit", "default": 150},
     "hbf_erase_uj_block": {"label": "HBF 지우기 에너지", "unit": "µJ/블록", "default": 131},
+    # 0.8.9. "opt" = 값을 바꾸거나 스윕 축으로 골랐을 때만 기록에 남음 (안 쓰면 기록·CSV·실험 키가 전과 같음)
+    "hbf_thermal_r":     {"label": "HBF 열저항 (스택→냉각수)", "unit": "°C/W", "default": 2.0, "opt": "r"},
+    "hbm_thermal_r":     {"label": "HBM 열저항 (스택→냉각수)", "unit": "°C/W", "default": 2.0, "opt": "r"},
 }
+OPT_PARAMS = {k for k, v in PARAMS.items() if v.get("opt")}
 # FlashLab 논문(RACS '26, arXiv 2610.23503) 4장 기본 설정: 스택 자리 8개, HBM4 48 GiB/스택, HBF 512 GiB/스택(Grade 2),
 # FTL 변환 페이지 캐시 = HBF 용량의 0.1 % (overlays/hbf/cached-l2p-1-over-1000.cfg)
 L2P = "overlays/hbf/cached-l2p-1-over-1000.cfg"
@@ -131,6 +136,25 @@ def read_base_cfg():
     return kv, order
 
 
+# 열저항 인자 → cfg 키. 기준 cfg와 같으면 cfg에 쓰지 않음(기본 결과 그대로)
+R_CFG = {"hbf_thermal_r": "hbf-thermal-resistance-c-per-w", "hbm_thermal_r": "hbm-thermal-resistance-c-per-w"}
+
+
+def resistance_overrides(p, base, ambient):
+    """열저항 값 검사 → 바뀐 것만 cfg 키 값으로."""
+    out = {}
+    for k, key in R_CFG.items():
+        r = p.get(k, PARAMS[k]["default"])
+        if not 0 < r < float("inf"):
+            raise ValueError(f"{PARAMS[k]['label'].split(' (')[0]}은 0보다 커야 함")
+        if float(base.get(key, r)) != r:
+            out[key] = f"{r:g}"
+    r, w, rel = p.get("hbf_thermal_r", PARAMS["hbf_thermal_r"]["default"]), float(base.get("hbf-thermal-static-power-w", 0)), base.get("hbf-thermal-release-c")
+    if rel is not None and ambient + w * r >= float(rel):      # 엔진도 같은 조건으로 거부함
+        raise ValueError(f"HBF 열저항이 너무 큼: 읽기·쓰기가 없어도 {ambient + w * r:g} °C라 스로틀 해제 온도 {float(rel):g} °C보다 낮아지지 않음")
+    return out
+
+
 def build_overrides(p, base):
     """사용자 값 -> cfg 키 값. 실패하면 ValueError(한국어 이유)."""
     stacks = int(round(p["hbf_stacks"])); hstacks = int(round(p["hbm_stacks"]))
@@ -164,6 +188,7 @@ def build_overrides(p, base):
         "hbf-thermal-read-energy-pj-per-bit": f"{p['hbf_read_pj_bit']:g}",
         "hbf-thermal-program-energy-pj-per-bit": f"{p['hbf_program_pj_bit']:g}",
         "hbf-thermal-erase-energy-uj-per-block": f"{p['hbf_erase_uj_block']:g}",
+        **resistance_overrides(p, base, float(base.get("hbf-thermal-ambient-c", 45))),
     }
     actual = {"hbf_stacks": stacks, "hbm_stacks": hstacks,
               "hbf_static_w": float(base.get("hbf-thermal-static-power-w", 0)), "hbm_static_w": float(base.get("hbm-thermal-static-power-w", 0)),
@@ -268,6 +293,18 @@ def extract(result_path, actual):
     return m
 
 
+def peak_temps(path, engine=False):
+    """엔진이 기록한 HBF·HBM 스택 최고 온도 (°C). 열저항을 바꾼 스윕에서만 결과에 넣는다."""
+    d = json.loads(Path(path).read_text())
+    if engine:
+        sc = d["scenarios"][0]; st = [sc.get("hbf_stats") or {}, sc.get("hbm_stats") or {}]
+    else:
+        t = d["final_execution"]["session"]["final_measurement"]["device_workload_totals"]
+        st = [(t.get(k) or {}).get("state") or {} for k in ("hbf", "hbm")]
+    return {k: s.get("thermal_peak_temperature_c") for k, s in zip(("hbf_peak_c", "hbm_peak_c"), st)
+            if s.get("thermal_peak_temperature_c") is not None}
+
+
 METRICS = [
     ("ttft_ms", "TTFT 평균 (ms)"), ("ttft_p95_ms", "TTFT p95 (ms)"),
     ("tpot_decode_ms", "TPOT 디코드 단계 평균 (ms, 논문 정의)"), ("tpot_ms", "TPOT 요청 평균 (ms, ServeLoop)"), ("tpot_p95_ms", "TPOT p95 (ms)"),
@@ -287,6 +324,7 @@ METRICS = [
     ("page_read_max", "페이지당 읽기 최대 (회, 페이지별 기록)"), ("page_read_mean", "읽힌 페이지당 읽기 평균 (회, 페이지별 기록)"),
     ("page_read_pages", "읽힌 페이지 수 (페이지별 기록)"), ("page_prog_max", "페이지당 쓰기 최대 (회, 페이지별 기록)"),
     ("block_prog_max", "블록당 쓰기 최대 (페이지, 페이지별 기록)"),
+    ("hbf_peak_c", "HBF 최고 온도 (°C, 열저항을 바꾼 스윕)"), ("hbm_peak_c", "HBM 최고 온도 (°C, 열저항을 바꾼 스윕)"),
     ("step_drain_ms", "단계당 시간, 쓰기 완료 포함 (ms, 엔진 단독)"), ("op_latency_mean_us", "요청 지연 평균 (µs, 엔진 단독)"), ("op_latency_p95_us", "요청 지연 p95 (µs, 엔진 단독)"),
 ]
 
@@ -406,17 +444,25 @@ class Sweep:
             elif len(self.axes[1]["values"]) > 7:
                 raise ValueError(f"축 2 값이 {len(self.axes[1]['values'])}개: 선 그래프 합치기는 색으로 구분하므로 7개 이하로 (간격을 넓히세요)")
         fixed = {k: float(spec.get("fixed", {}).get(k, v["default"])) for k, v in PARAMS.items()}
+        used = {k for k in OPT_PARAMS if any(a["param"] == k for a in self.axes) or fixed[k] != PARAMS[k]["default"]}
+        if isinstance(spec.get("fixed"), dict):
+            spec["fixed"] = {k: v for k, v in spec["fixed"].items() if k not in OPT_PARAMS or k in used}
         for i, combo in enumerate(grid):
             p = dict(fixed)
             for a, v in zip(self.axes, combo):
                 p[a["param"]] = v
-            pt = {"i": i, "coord": list(combo), "params": p, "status": "queued", "metrics": None, "error": None, "sec": None}
+            pt = {"i": i, "coord": list(combo), "params": {k: v for k, v in p.items() if k not in OPT_PARAMS or k in used}, "status": "queued", "metrics": None, "error": None, "sec": None}
             try:
                 ov, pt["actual"] = build_overrides(p, base_kv)
                 pt["ov"] = {**l2p, **ov}
             except ValueError as e:
                 pt["status"], pt["error"] = "invalid", str(e)
             self.points.append(pt)
+
+    @staticmethod
+    def _temps(pt, path, engine=False):
+        if any(k in (pt.get("params") or {}) for k in R_CFG):
+            pt["metrics"].update(peak_temps(path, engine))
 
     def _init_common(self, spec, workers):
         mid = model_id(spec["model"])
@@ -555,6 +601,7 @@ class Sweep:
                                                 "--scenarios", sp["scenario"], "--trace-mode", "off",
                                                 "--summary-json", str(d / "summary.json")] + extra, env=page_env)
                 pt["metrics"] = engine_mode.extract(d / "summary.json", self.engine_info, pt["actual"]); pt["status"] = "done"
+                self._temps(pt, d / "summary.json", True)
                 if geom:
                     pt["metrics"].update(self._counts(lambda: counts.from_engine_summary(d, geom, d / "summary.json", bool(sp.get("page_group")))))
                 (d / "metrics.json").write_text(json.dumps(pt["metrics"], indent=1))
@@ -581,8 +628,11 @@ class Sweep:
                         "엔진 단독 모드, 또는 연구판을 쓰세요.")   # 같은 이유로 나머지 점도 실패: 바로 끝냄
                     raise RuntimeError(self.abort)
                 placement = str(d / "placement.json")
-            else:
-                placement = sp["policy"]
+            else:      # 0.8.8: 컨트롤러 예약분이 실행 여유(5 %)보다 큰 구성(HBM이 작을 때)만 고친 배치를 쓰고, 나머지는 프리셋 그대로
+                out = self._exec(pt, d, "placement", [sys.executable, str(HERE / "paper_place.py"), "--model", model,
+                                 "--system", str(d / "system.cfg"), "--simulator", str(SIMULATOR), "--preset", sp["policy"],
+                                 "--out", str(d / "placement.json")], env={"PYTHONPATH": str(SERVELOOP)})
+                placement = str(d / "placement.json") if json.loads(out.strip().splitlines()[-1])["adjusted"] else sp["policy"]
             common = ["--model", model, "--system", str(d / "system.cfg"), "--placement", placement,
                       "--run-config", str(self.dir / "run-config.json"), "--simulator", str(SIMULATOR)]
             if self.router:
@@ -614,11 +664,17 @@ class Sweep:
                 run = [sys.executable, str(HERE / "plane_count.py"), str(d), str(geom["planes"]), "--"] + run[3:]
                 if pc:      # 이 실행만 집계용 엔진으로 (배치 계산·스냅샷은 원본 엔진)
                     run = [str(COUNT_SIM) if x == str(SIMULATOR) else x for x in run]
-            self._exec(pt, d, "run", run, env={"PYTHONPATH": str(SERVELOOP), **page_env} if geom else None)
+            env = {"PYTHONPATH": str(SERVELOOP), **page_env} if geom else None
+            if sp["request_mode"] == "full":      # 0.8.8: 진행률 기록 (결과값은 동일)
+                if not geom:
+                    run = [sys.executable, str(HERE / "run_progress.py"), str(d), "--"] + run[3:]
+                env = {"PYTHONPATH": str(SERVELOOP), **(env or {}), "HBFSWEEP_PROGRESS": "1"}
+            self._exec(pt, d, "run", run, env=env)
             res = sorted((d / "out").glob("*/result.json"))
             if not res:
                 raise RuntimeError("result.json 없음")
             pt["metrics"] = extract(res[-1], pt["actual"]); pt["status"] = "done"
+            self._temps(pt, res[-1])
             if geom:
                 def _c():
                     out = counts.from_stream(d, geom, json.loads((d / "heat_sum.json").read_text()))
@@ -666,11 +722,15 @@ class Sweep:
         return csv_text(self.points)
 
 
+NEW_METRICS = ("hbf_peak_c", "hbm_peak_c")          # 값이 있는 스윕의 CSV에만 열이 생김
+
+
 def csv_text(points):
     """점 목록 → CSV (실행 중 스윕과 저장소 기록이 같은 형식)."""
     if True:
         f = io.StringIO(); w = csv.writer(f)
-        pk = list(PARAMS); mk = [m for m, _ in METRICS]
+        pk = [k for k in PARAMS if k not in OPT_PARAMS or any(k in (p.get("params") or {}) for p in points)]
+        mk = [m for m, _ in METRICS if m not in NEW_METRICS or any((p["metrics"] or {}).get(m) is not None for p in points)]
         w.writerow(["point", "status"] + pk + ["hbf_capacity_gib_actual"] + mk + ["erase_hist", "sec", "error"])
         for p in points:
             m = p["metrics"] or {}
@@ -856,11 +916,28 @@ class Plan(Sweep):
         pass
 
 
+def full_work(sp, batch=PAPER_BATCH):
+    """전체 구동 한 점의 요청·출력 토큰 수와 반복 수 범위 (0.8.8)."""
+    w = WORKLOADS[sp["workload"]]
+    return run_progress.work(int(sp.get("full_requests", 64)), w["prompt"], w["output"], batch)
+
+
+def live_state(s):
+    """화면용 상태: 도는 중인 전체 구동 점에 진행률을 붙임 (state.json과 저장소 기록에는 넣지 않음)."""
+    st = s.state()
+    if s.spec.get("request_mode") == "full":
+        for p in st["points"]:
+            r = run_progress.read(Path(s.dir) / f"p{p['i']:03d}") if p["status"] == "running" else None
+            if r:
+                p["progress"] = {**r, "total": full_work(s.spec)["tokens"]}
+    return st
+
+
 def estimate_preview(spec):
     s = Plan.__new__(Plan)
     try:
         s.__init__(spec, clamp_workers(spec), dry=True)
-        return {**estimate_sweep(s), "busy": bool(running_sweeps())}
+        return {**estimate_sweep(s), "busy": bool(running_sweeps()), **({"full": full_work(s.spec)} if s.spec["request_mode"] == "full" else {})}
     finally:
         if getattr(s, "dir", None):
             shutil.rmtree(s.dir.parent, ignore_errors=True)
@@ -1042,7 +1119,7 @@ def _leftover(sid, kill=False):
             out = subprocess.run(["ps", "-axww", "-o", "pid=,pgid=,command="], capture_output=True, text=True, errors="replace", timeout=30).stdout
             for line in out.splitlines():
                 f = line.split(None, 2)              # _exec는 새 세션으로 띄우므로 PID = 그룹 번호
-                if len(f) == 3 and f[0] == f[1] and mark in f[2] and re.search(r"serveloop|plane_count\.py|paper_place\.py|hbfsim", f[2]):
+                if len(f) == 3 and f[0] == f[1] and mark in f[2] and re.search(r"serveloop|plane_count\.py|paper_place\.py|run_progress\.py|hbfsim", f[2]):
                     pids.append(int(f[0]))
         for p in pids if kill else []:
             if WINDOWS:
@@ -1283,7 +1360,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(UPD.view())
         if u.path == "/api/sweep":
             s = SWEEPS.get(q.get("id", [""])[0])
-            return self._json({**s.state(), "elapsed": round(active_s(vars(s)), 1), "resume": resumable(s), "est": getattr(s, "est", None)}) if s else self._json({"error": "없음"}, 404)
+            return self._json({**live_state(s), "elapsed": round(active_s(vars(s)), 1), "resume": resumable(s), "est": getattr(s, "est", None)}) if s else self._json({"error": "없음"}, 404)
         if u.path == "/api/plot.svg":
             st, s = state_of(q); mk = q.get("metric", ["tpot_ms"])[0]
             ml = dict(METRICS).get(mk)

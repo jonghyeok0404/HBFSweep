@@ -19,12 +19,33 @@ from serveloop.placement import KvPlacement  # noqa: E402
 ALIGN_SLACK = 1.01   # HBM 객체 정렬·스트라이프 여유
 
 
+def reserve_for_controller(raw, reserve, app_cap):
+    """프리셋의 실행 여유(5 %). 컨트롤러 예약분(raw - app_cap)이 여유보다 크면 KV 풀이 예약 영역과 겹치므로 예약분을 더한다."""
+    ctrl = raw - app_cap
+    return reserve + ctrl if ctrl > reserve else reserve
+
+
+def preset(a, model, system):
+    """ServeLoop 프리셋 배치. 겹치지 않으면 파일을 만들지 않고 adjusted=false만 알려 원래 프리셋을 그대로 쓰게 함 (결과 동일)."""
+    spec = derive_placement(system=system, models={model.model_id: model}, preset=a.preset)
+    raw = spec.hbm_capacity_bytes
+    app_cap = system.hbm_application_capacity(enable_hbf=spec.hbf_capacity_bytes > 0)
+    r = reserve_for_controller(raw, spec.hbm_runtime_reserve_bytes, app_cap)
+    r = -(-r // spec.hbm_alignment_bytes) * spec.hbm_alignment_bytes
+    adjusted = r != spec.hbm_runtime_reserve_bytes
+    if adjusted:
+        spec = replace(spec, hbm_runtime_reserve_bytes=r)
+        Path(a.out).write_text(json.dumps(spec.canonical(), indent=1))
+    print(json.dumps({"preset": a.preset, "adjusted": adjusted, "hbm_controller": raw - app_cap, "hbm_usable": raw - r}))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--system", required=True)
     ap.add_argument("--simulator", required=True)
-    ap.add_argument("--policy", choices=["kv-first", "weights-first"], required=True)
+    ap.add_argument("--preset", help="ServeLoop 프리셋 이름. 컨트롤러 예약분이 실행 여유보다 클 때만 고친 배치를 씀 (--policy 대신)")
+    ap.add_argument("--policy", choices=["kv-first", "weights-first"])
     ap.add_argument("--kv-budget-bytes", type=int, default=0, help="kv-first에서 KV에 먼저 줄 HBM")
     ap.add_argument("--kv-budget-tokens", type=int, default=0, help="이 토큰 수 x 모델 KV/토큰 x margin 을 KV 예산으로")
     ap.add_argument("--margin", type=float, default=1.25)
@@ -32,8 +53,12 @@ def main():
                     help="hbf: HBM KV 풀이 차면 차가운 KV를 HBF로 옮김(쓰기·지우기 발생). none: 선점·재계산")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if bool(a.preset) == bool(a.policy):
+        ap.error("--policy와 --preset 중 하나만")
     model = load_model_any(Path(a.model))
     system = ResolvedSystemConfig.load([Path(a.system)]).resolve(Path(a.simulator))
+    if a.preset:
+        return preset(a, model, system)
     has_hbf = (system.logical_hbf_capacity_bytes or 0) > 0
     spec = derive_placement(system=system, models={model.model_id: model},
                             preset="weights-hbf-kv-hbm" if has_hbf else "all-hbm")

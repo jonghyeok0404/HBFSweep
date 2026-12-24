@@ -133,6 +133,7 @@ main>div:first-child section{scroll-padding-bottom:110px}
 <div class="axis" id="ax0"></div><div class="axis" id="ax1"></div>
 <div class="row2"><div><label>2축 그래프 모양</label><select id="dchart"><option value="">칸 그림 (히트맵)</option><option value="lines">선 그래프 합치기 (가로축 = 축 1, 색별 선 = 축 2 값, 7개 이하)</option></select></div><div></div></div>
 <h3>고정값 (스윕하지 않는 인자)</h3>
+<div class="note">열저항(°C/W)을 키우면 같은 전력에서 스택이 더 뜨거워짐: 정상 온도 = 냉각수 온도 + 열저항 × 전력. HBF는 85 °C에 닿으면 엔진이 접근을 늦춰 TPOT이 늘 수 있음. HBM은 엔진이 온도만 기록하고 속도는 바꾸지 않음. 열저항을 바꾸거나 스윕 축으로 고르면 결과에 최고 온도가 함께 나옵니다. 온도는 경향만 보세요.</div>
 <table class="fx" id="fixed"></table>
 <div class="row2" style="margin-top:10px"><div><label>병렬 작업 수 (CPU)</label><input id="workers" type="number" min="1"></div><div></div></div>
 <div class="mwarn" id="dwarn" role="status"></div>
@@ -283,7 +284,8 @@ function runEst(which){const basic=which==='b',el=$(basic?'best':'dest'),b=basic
  else if(ns.some(x=>x>200))bad=`한 축에 점 ${Math.max(...ns)}개: 200개 이하로 줄이세요`;else if(ns[1]>7&&(basic||b.chart==='lines'))bad=`색으로 나누는 값이 ${ns[1]}개: 7개 이하로 줄이세요`;else if(n>lim)bad=`점 ${n}개: ${lim}개 이하로 줄이세요`;
  el.classList.toggle('over',!!bad);if(bad){el.textContent=bad;return;}
  let h=`점 <b>${n}</b>개${ns.length>1?` (${ns.join(' × ')})`:''}, 병렬 <b>${w}</b>`;
- h+=estHtml(which,b);
+ h+=estHtml(which,b);const fw=(EST[which].r||{}).full;
+ if(fw)h+=`<br><span class="stat">전체 구동: 점마다 요청 ${fw.requests}개, 출력 ${fw.tokens.toLocaleString()}토큰, 반복 ${fw.batches_min.toLocaleString()}~${fw.batches_max.toLocaleString()}번 (동시에 도는 요청 수에 따라 다름). 시간 제한 없이 끝까지 돌고, 진행률은 도는 동안 표시됩니다.</span>`;
  if($(basic?'bwarn':'dwarn').classList.contains('danger'))h+=' <span style="color:var(--bad);font-weight:700">⚠ HBM 넘침</span>';
  el.innerHTML=h;}
 // 연 결과의 설정을 왼쪽 입력 칸에 채움. 실행은 하지 않음
@@ -451,7 +453,14 @@ async function stop(){if(CUR)await fetch('/api/cancel',{method:'POST',body:JSON.
 function load(id){clearInterval(timer);clearTimeout(recTimer);SEL=null;XSUB_EDIT=false;poll(id).then(xSubAuto);timer=setInterval(()=>poll(id),2000);}
 function progShow(ps){const c=k=>100*ps.filter(p=>k.includes(p.status)).length/ps.length;$('prog').style.width=c(['done'])+'%';$('progf').style.width=c(['failed','invalid'])+'%';$('progr').style.width=c(['running'])+'%';}
 // 남은 시간: 끝난 점의 평균 시간 × 남은 점 ÷ 병렬 수 (도는 점은 절반 남은 것으로 봄)
-function eta(s){const d=s.points.filter(p=>p.status==='done'&&p.sec),q=s.points.filter(p=>p.status==='queued').length,u=s.points.filter(p=>p.status==='running').length;if(s.finished||!(q+u))return '';
+// 전체 구동의 진행률: 나온 출력 토큰 / 전체. 총 반복 수와 남은 시간은 지금까지의 속도로 계산
+const pFrac=p=>p.progress&&p.progress.total?Math.min(.999,p.progress.tokens/p.progress.total):0;
+function fullProg(s){const r=s.points.filter(p=>p.status==='running'&&p.progress);if(s.finished||!r.length)return '';
+ return ' · '+r.slice(0,4).map(p=>{const f=pFrac(p),g=p.progress;return `점 ${p.i}: ${(100*f).toFixed(1)}% (반복 ${g.batches.toLocaleString()}${f>=.02?` / 약 ${Math.round(g.batches/f).toLocaleString()}`:''}번)`;}).join(', ')+(r.length>4?` 외 ${r.length-4}점`:'');}
+function fullEta(s,q){const r=s.points.filter(p=>p.status==='running'),k=r.filter(p=>pFrac(p)>=.02);if(!r.length||k.length<r.length)return '';
+ const all=k.map(p=>p.progress.elapsed/pFrac(p)),left=k.map((p,i)=>all[i]-p.progress.elapsed),w=Math.max(1,Math.min(+s.spec.workers||META.workers,q+r.length)),m=all.reduce((x,y)=>x+y,0)/all.length;
+ return ` · 남은 시간 약 ${hms(q?Math.max(Math.max(...left),(left.reduce((x,y)=>x+y,0)+q*m)/w):Math.max(...left))}`;}
+function eta(s){const d=s.points.filter(p=>p.status==='done'&&p.sec),q=s.points.filter(p=>p.status==='queued').length,u=s.points.filter(p=>p.status==='running').length;if(s.finished||!(q+u))return '';const fe=fullEta(s,q);if(fe)return fe;
  if(!d.length){const e=s.est;if(!e||e.level==='none')return '';const l=Math.max(0,e.lo-s.elapsed),h=e.hi-s.elapsed;return h<=0?' · 예상보다 오래 걸리는 중':` · 남은 시간 ${rng({lo:l,hi:h})}${e.level==='weak'?' (근거 부족)':''}`;}
  const a=d.reduce((x,p)=>x+p.sec,0)/d.length,w=Math.max(1,Math.min(+s.spec.workers||META.workers,q+u));return ` · 남은 시간 약 ${hms(Math.max(a/2,(q+u/2)*a/w))}`;}
 async function poll(id){
@@ -459,7 +468,7 @@ async function poll(id){
  const n=s.points.length,c=k=>s.points.filter(p=>p.status===k).length,done=c('done'),fail=c('failed')+c('invalid'),run=c('running');
  progShow(s.points);$('fillb').hidden=false;if(!s.finished)LIVE=id;
  if(LIVE===id)document.title=s.finished?`${fail?`실패 ${fail}`:s.cancelled?'중단':'✓ 완료'} ${done}/${n} · HBFSweep`:`(${done}/${n}) HBFSweep`;else document.title='HBFSim 스윕';
- $('pstat').textContent=`완료 ${done}/${n} (${Math.floor(100*done/n)}%) · 실행 중 ${run} · 실패 ${fail} · 경과 ${hms(s.elapsed)}${eta(s)} · ${s.id}`+(s.resumed?` · 이어서 ${s.resumed.length}회`:'')+(s.finished?' · 종료':'');rShow(s);
+ $('pstat').textContent=`완료 ${done}/${n} (${Math.floor(100*done/n)}%) · 실행 중 ${run} · 실패 ${fail} · 경과 ${hms(s.elapsed)}${fullProg(s)}${eta(s)} · ${s.id}`+(s.resumed?` · 이어서 ${s.resumed.length}회`:'')+(s.finished?' · 종료':'');rShow(s);
  $('title').textContent=`결과: ${s.spec.model.replace('.json','')} · ${s.spec.basic_label||s.spec.policy||s.spec.placement}${s.spec.request_mode!=='simple'?' · '+(META.workloads[s.spec.workload]||{}).label+' · '+(META.request_modes[s.spec.request_mode]||s.spec.request_mode||'').split(' ')[0]:''}`;
  pastName(s.id,s.started,$('title').textContent.replace('결과: ',''));markStore();
  $('go').disabled=!s.finished&&!!run;$('stop').disabled=!!s.finished;$('csv').disabled=false;if(s.finished)ovLoad();
@@ -544,7 +553,7 @@ function hover(node,txt,p){const tip=$('tip');node.dataset.i=p.i;node.addEventLi
 const markSel=()=>$('charts').querySelectorAll('[data-i]').forEach(n=>{const on=+n.dataset.i===SEL;n.classList.toggle('selpt',on);if(on&&CUR&&(CUR.axes.length===1||CUR.spec.chart==='lines'))n.parentNode.appendChild(n);});   // 겹친 점 위로 올림
 function table(){markSel();const foc=document.activeElement&&document.activeElement.closest('#tbl tr');
  if(!CUR.axes.length){$('tbl').innerHTML='';SEL=0;detail();return;}
- const ax=CUR.axes.map(a=>a.param),cols=['ttft_ms','tpot_decode_ms','tpot_ms','hbm_accesses','hbf_accesses','hbf_page_programs','hbf_avg_writes_per_page','hbf_block_erases','erase_mean','erase_std','erase_max','total_power_w','hbf_dyn_power_w','hbm_dyn_power_w'];
+ const ax=CUR.axes.map(a=>a.param),cols=['ttft_ms','tpot_decode_ms','tpot_ms','hbm_accesses','hbf_accesses','hbf_page_programs','hbf_avg_writes_per_page','hbf_block_erases','erase_mean','erase_std','erase_max','total_power_w','hbf_dyn_power_w','hbm_dyn_power_w'].concat(CUR.points.some(p=>p.metrics&&p.metrics.hbf_peak_c!=null)?['hbf_peak_c','hbm_peak_c']:[]);
  const ml=Object.fromEntries(META.metrics);
  let h=`<table><tr><th>#</th>${ax.map(k=>`<th>${META.params[k].label}</th>`).join('')}<th>상태</th>${cols.map(k=>`<th>${mname(ml[k])}</th>`).join('')}<th>초</th><th>CPU 초</th></tr>`;
  CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" tabindex="0" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fx(v)}</td>`).join('')}<td class="st-${p.status}">${ST[p.status]||p.status}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
