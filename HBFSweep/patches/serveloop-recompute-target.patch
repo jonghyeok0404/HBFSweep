@@ -1,0 +1,29 @@
+diff --git a/HBFSWEEP_VARIANT b/HBFSWEEP_VARIANT
+new file mode 100644
+index 0000000..a9f181d
+--- /dev/null
++++ b/HBFSWEEP_VARIANT
+@@ -0,0 +1,3 @@
++7d5d7a4-mod1
++FlashLabAE/ServeLoop 7d5d7a4b767d131225cd93bb6f8056f4ef67b278, modified by HBFSweep.
++serveloop/engine.py _preempt(): prefill_target = prompt_tokens + emitted
+diff --git a/serveloop/engine.py b/serveloop/engine.py
+index 78862f7..4a19843 100644
+--- a/serveloop/engine.py
++++ b/serveloop/engine.py
+@@ -255,11 +255,10 @@ class ServeLoopEngine:
+             # is re-fed as one prefill; its last chunk produces the next
+             # token, so an emitted first token keeps its timestamp.
+             state.processed = 0
+-            state.prefill_target = (
+-                state.request.prompt_tokens
+-                if processed_before < state.request.prompt_tokens
+-                else processed_before + 1
+-            )
++            # HBFSweep 7d5d7a4-mod1: count the tokens already emitted even when the
++            # request is preempted again during its recompute prefill. The upstream
++            # expression fell back to prompt_tokens (or processed_before + 1) there.
++            state.prefill_target = state.request.prompt_tokens + state.emitted
+         elif mode != "swap_out":
+             raise ServeLoopError(f"executor returned unknown preemption mode {mode!r}")
+         state.hot_kv_blocks = False

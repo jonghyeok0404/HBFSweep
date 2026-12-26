@@ -221,6 +221,8 @@ def build(rec, raw_bytes, csv, fields, it, raw):
              "", "record.json은 앱의 결과 저장소에서 여는 기록, CSV와 _state.json은 앱의 내보내기와 같은 내용입니다."]
     if sp.get("hbfsim"):
         lines.insert(5, f"- 고른 엔진·스택: HBFSim {sp['hbfsim']}, HBF 스택당 {sp.get('hbf_stack')} 뱅크")
+    if sp.get("serveloop"):
+        lines.insert(5, f"- 고른 ServeLoop: 수정판 {sp['serveloop']}")
     if cut:
         lines.append("_state.json이 커서 배치별 배열(batch_stats)은 뺐습니다. 돌린 컴퓨터의 앱에서 JSON으로 내보내면 들어 있습니다.")
     return {"record.json": raw_bytes, f"{sid}.csv": csv.encode("utf-8"), f"{sid}_state.json": state, "README.md": ("\n".join(lines) + "\n").encode()}

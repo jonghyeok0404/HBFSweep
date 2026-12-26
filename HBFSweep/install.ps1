@@ -136,6 +136,19 @@ $NEW_OK = if (Build-New) { "yes" } else { "no" }
 $NEW_PAGE_OK = "no"
 if ($NEW_OK -eq "yes") { if (Build-NewPageCount) { $NEW_PAGE_OK = "yes" } else { Write-Host "주의: 새 엔진의 페이지별 횟수 집계용 사본을 만들지 못했습니다 (engines\cmake_new_pagecount.log)" -ForegroundColor Yellow } }
 else { Write-Host "주의: 새 엔진(HBFSim 1d0d196)을 만들지 못했습니다 (engines\cmake_new.log). 이전 엔진은 그대로 됩니다" -ForegroundColor Yellow }
+# 0.8.17: ServeLoop 수정판. 원본(engines\ServeLoop)은 그대로 두고 7d5d7a4로 고정한 사본에만 패치를 넣음 (빌드 없음). 실패해도 원본으로는 전과 같이 돌아감
+function Build-ServeLoopMod {
+  $sl = "engines\ServeLoop-7d5d7a4-mod1"
+  if (-not (Test-Path "$sl\.git")) { & $GIT -c core.autocrlf=false clone --quiet --no-hardlinks "engines\ServeLoop" $sl | Out-Host; if ($LASTEXITCODE) { return $false } }
+  & $GIT -C $sl config core.autocrlf false
+  & $GIT -C $sl fetch --quiet "$PSScriptRoot\engines\ServeLoop" HEAD | Out-Host; if ($LASTEXITCODE) { return $false }
+  & $GIT -C $sl checkout --quiet --force 7d5d7a4b767d131225cd93bb6f8056f4ef67b278 | Out-Host; if ($LASTEXITCODE) { return $false }
+  & $GIT -C $sl clean -fdq | Out-Host; if ($LASTEXITCODE) { return $false }
+  & $GIT -C $sl apply --ignore-whitespace "$PSScriptRoot\patches\serveloop-recompute-target.patch" | Out-Host
+  return ($LASTEXITCODE -eq 0)
+}
+$SLM_OK = if (Build-ServeLoopMod) { "yes" } else { "no" }
+if ($SLM_OK -eq "no") { Write-Host "주의: ServeLoop 수정판을 만들지 못했습니다. 원본 ServeLoop은 그대로 됩니다" -ForegroundColor Yellow }
 $BUILD_S = [int]((Get-Date) - $t0).TotalSeconds
 $SIM = "engines\HBFSim\build\hbfsim.exe"
 if (-not (Test-Path $SIM)) { Fail "빌드 결과 $SIM 이 없습니다" }
@@ -146,7 +159,7 @@ $PYV = (& $PY -c "import platform; print(platform.python_version())")
 $lock = @(
   "device=$Device", "python=$PY", "python_version=$PYV", "cmake=$CMAKE_V", "compiler=$GCC_V",
   "hbfsim=$(& $GIT -C engines/HBFSim rev-parse HEAD)", "serveloop=$(& $GIT -C engines/ServeLoop rev-parse HEAD)",
-  "hbfsim_new=$HBFSIM_NEW_REF", "hbfsim_new_ok=$NEW_OK", "page_count_engine=$PAGE_OK", "page_count_engine_new=$NEW_PAGE_OK", "build_seconds=$BUILD_S", "installed=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')", "platform=windows"
+  "hbfsim_new=$HBFSIM_NEW_REF", "hbfsim_new_ok=$NEW_OK", "serveloop_mod_ok=$SLM_OK", "page_count_engine=$PAGE_OK", "page_count_engine_new=$NEW_PAGE_OK", "build_seconds=$BUILD_S", "installed=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')", "platform=windows"
 ) -join "`n"
 [IO.File]::WriteAllText("$PSScriptRoot\engines\engines.lock", "$lock`n")
 foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount") { if (Test-Path "engines\$n\build.moved") { Remove-Item "engines\$n\build.moved" -Recurse -Force } }

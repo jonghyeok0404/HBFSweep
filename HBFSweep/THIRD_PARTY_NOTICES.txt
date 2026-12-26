@@ -1,11 +1,13 @@
-HBFSweep 앱은 아래 프로젝트의 소스 일부를 담은 패치 파일(patches/hbfsim-page-counts.patch)을 포함합니다.
+HBFSweep 앱은 아래 프로젝트의 소스 일부를 담은 패치 파일(patches/hbfsim-page-counts.patch, patches/serveloop-recompute-target.patch)을 포함합니다.
 엔진 원본(HBFSim, ServeLoop)은 포함하지 않으며, 설치할 때 각 저장소에서 받습니다.
 
-HBFSim  https://github.com/FlashLabAE/HBFSim
+HBFSim     https://github.com/FlashLabAE/HBFSim
+ServeLoop  https://github.com/FlashLabAE/ServeLoop
 
 MIT License
 
 Copyright (c) 2026 HBXim
+Copyright (c) 2026 ServeLoop contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
