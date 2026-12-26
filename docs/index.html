@@ -55,7 +55,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 <div>
 <h1>HBFSweep</h1>
 <p class="lead">HBM과 HBF를 몇 개씩 쓸지, 읽기와 쓰기 속도가 얼마일지 바꿔 가며 LLM 추론 성능을 비교하는 시뮬레이션 앱입니다.</p>
-<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.15.zip">HBFSweep 0.8.15 받기</a>
+<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.16.zip">HBFSweep 0.8.16 받기</a>
 <div class="meta">2026-12-27 · ZIP 176 KB · Windows 10/11, Mac · 계정 필요 없음</div>
 </div>
 <div class="pkg">
@@ -97,6 +97,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 
 <section id="changes">
 <h2>바뀐 점</h2>
+<div class="rel"><div><b>0.8.16</b><time datetime="2026-12-27">2026-12-27</time></div><ul><li>결과 파일에 돌린 기기, 걸린 시간, 앱·엔진 버전을 적습니다. CSV는 맨 끝 열, JSON과 Origin 텍스트는 파일 안, 그래프와 RAW는 함께 저장되는 manifest.json이나 run_info.json에 들어갑니다. 전에 돌린 결과도 다시 내보내면 들어가고, 기존 열과 결과값은 그대로입니다.</li></ul></div>
 <div class="rel"><div><b>0.8.15</b><time datetime="2026-12-27">2026-12-27</time></div><ul><li>시뮬레이션 엔진 고르기: 이전 HBFSim(2f76b46, 기본값)과 새 HBFSim(1d0d196) 중에서 고를 수 있습니다. 새 엔진은 새 기본 스택(1,024 뱅크, 열저항 0.9 °C/W)이나 이전 스택(256 뱅크)으로 돌립니다. 고르지 않으면 결과는 전과 같고, 새 엔진으로 돌린 결과에는 엔진과 스택이 기록됩니다. 이번 업데이트는 새 엔진을 함께 빌드하느라 몇 분 걸립니다.</li><li>CSV·JSON 내보내기에 분석용 값과 배치별 정보를 추가했습니다.</li><li>결과 저장소에서 공유 저장소의 결과를 볼 수 있고, 켜면 끝난 결과를 공유 저장소에 저장합니다 (기본 꺼짐). 저장소 주소는 화면에서 직접 넣습니다.</li><li>여럿이 함께 쓰는 서버용 옵션 HBFSWEEP_SERVER=1을 추가했습니다 (기본 꺼짐). 다른 웹사이트가 앱에 보내는 요청은 막습니다.</li><li>화면 위쪽에 CPU 부하율을 표시합니다.</li></ul></div>
 <div class="rel"><div><b>0.8.9</b><time datetime="2026-12-24">2026-12-24</time></div><ul><li>열저항 R 파라미터 추가: 개발자 모드의 고정값과 스윕 축에서 HBF 열저항, HBM 열저항(°C/W)을 바꿀 수 있습니다. 바꾼 스윕에는 HBF·HBM 최고 온도가 함께 나옵니다. 기본값이면 결과는 전과 같습니다.</li><li>전체 구동이 계산을 다 마치고도 결과를 쓰는 단계에서 실패하던 오류를 고쳤습니다.</li><li>HBM이 작을 때 ServeLoop 프리셋 배치가 &quot;exceeds application capacity&quot;로 실패하던 것을 고쳤습니다.</li><li>전체 구동의 예상 반복 수를 실행 전에 보여 주고, 도는 동안 진행률과 남은 시간을 표시합니다.</li></ul></div>
 <div class="rel"><div><b>0.8.7</b><time datetime="2026-12-23">2026-12-23</time></div><ul><li>실행 전 예상 시간: 이 컴퓨터에서 돌린 비슷한 기록으로 범위를 표시 (기본 실행, 개발자 모드). 비슷한 기록이 없으면 &#x27;예상 시간 없음&#x27;</li><li>구동 시간 기록: 스윕이 끝날 때 옵션과 구동 시간을 앱 폴더의 runtimes/runtimes.csv에 저장. 결과를 지우거나 업데이트해도 남고, 밖으로 보내지 않음</li><li>첫 점이 끝나기 전에도 남은 시간 표시</li><li>고침: 이 설정 불러오기에서 기록에 없는 고정값 자리에 이전 값이 남던 문제</li></ul></div>

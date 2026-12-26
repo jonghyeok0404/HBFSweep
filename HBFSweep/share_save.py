@@ -11,6 +11,7 @@ import json, os, random, threading, time
 
 import shared
 from export import safe_part
+from export_fields import run_fields
 from updater import UpdateError, run_git
 
 STATE = shared.WORK / "saves.json"
@@ -203,7 +204,7 @@ class Saver:
 def build(rec, raw_bytes, csv, fields, it, raw):
     """올릴 파일들. rec = 저장소 기록, raw_bytes = 그 파일 그대로, raw = (폴더, 파일 수, 바이트) 또는 None."""
     sid, sp, e, m = rec["id"], rec.get("spec") or {}, rec.get("engines") or {}, rec.get("machine") or {}
-    st = {k: rec.get(k) for k in ("id", "device", "axes", "spec", "started", "finished")}
+    st = {k: rec.get(k) for k in ("id", "axes", "spec", "started", "finished")}; st.update(run_fields(rec))
     body = lambda drop: json.dumps({**st, "points": [{**p, **{k: v for k, v in fields.get(p["i"], {}).items() if k not in drop}} for p in rec["points"]]}, ensure_ascii=False, indent=1).encode()
     state = body(()); cut = len(state) > MAX_STATE
     if cut:
@@ -215,7 +216,7 @@ def build(rec, raw_bytes, csv, fields, it, raw):
     lines = [f"# {sid}", "", f"- 돌린 사람: {it['owner']}", f"- 기기: {rec.get('device')} ({m.get('cpu') or 'CPU 정보 없음'}, 병렬 {rec.get('workers')})",
              f"- 버전: 앱 {e.get('app')}, HBFSim {e.get('hbfsim')}, ServeLoop {e.get('serveloop')}",
              f"- 모델·구성: {sp.get('model')} · {sp.get('basic_label') or sp.get('policy')} · {sp.get('request_mode')}", f"- 스윕: {ax}",
-             f"- 점: 완료 {c.get('done', 0)}, 실패 {c.get('failed', 0) + c.get('invalid', 0)}, 중단 {c.get('cancelled', 0)}", f"- 시작 {t(rec.get('started'))}, 끝 {t(rec.get('finished'))}",
+             f"- 점: 완료 {c.get('done', 0)}, 실패 {c.get('failed', 0) + c.get('invalid', 0)}, 중단 {c.get('cancelled', 0)}", f"- 시작 {t(rec.get('started'))}, 끝 {t(rec.get('finished'))}, 걸린 시간 {rec['wall_s']:g} s" if rec.get("wall_s") is not None else f"- 시작 {t(rec.get('started'))}, 끝 {t(rec.get('finished'))}",
              f"- RAW: {rec.get('device')}의 {raw[0]} (파일 {raw[1]}개, {raw[2] / 1e6:.1f} MB). 이 저장소에는 올리지 않음" if raw else "- RAW: 저장한 컴퓨터에 없음",
              "", "record.json은 앱의 결과 저장소에서 여는 기록, CSV와 _state.json은 앱의 내보내기와 같은 내용입니다."]
     if sp.get("hbfsim"):

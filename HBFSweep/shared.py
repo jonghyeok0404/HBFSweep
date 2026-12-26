@@ -118,9 +118,9 @@ def normalize(r):
     d = lambda k: r[k] if isinstance(r.get(k), dict) else {}
     out.update(device=dev, machine=d("machine"), engines=d("engines"), final=bool(r.get("final", r.get("finished") is not None)),
                counts={k: sum(p["status"] == k for p in pts) for k in ("done", "failed", "invalid", "cancelled", "running", "queued")})
-    if not full:                            # JSON 내보내기: 기기·엔진 정보가 없음
+    if not full:                            # JSON 내보내기: 0.8.15까지는 기기·엔진·시간 정보가 없음
         secs = [p["sec"] for p in pts if _num(p.get("sec"))]
-        out.update(workers=r["spec"].get("workers"), wall_s=r["finished"] - r["started"] if r.get("finished") else None,
+        out.update(workers=r.get("workers") or r["spec"].get("workers"), wall_s=r["wall_s"] if r.get("wall_s") is not None else r["finished"] - r["started"] if r.get("finished") else None,
                    point_sec_mean=round(sum(secs) / len(secs), 1) if secs else None, experiment_key="")
     out["stopped"] = not out["final"]       # 도는 중에 올린 기록: 더 바뀌지 않으므로 화면이 다시 묻지 않게
     return out
