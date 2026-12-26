@@ -654,7 +654,7 @@ function detail(){
  }
  d.innerHTML=h;
 }
-let OVREC=[],OVSVG=null;
+let OVREC=[],OVSVG=null,OVRUNS=[];
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
 async function ovLoad(){const j=await (await fetch('/api/store')).json();recsSeen(j.records);OVREC=j.records.filter(r=>r.final&&r.x_param&&(r.counts||{}).done>0);
  const xs=[...new Set(OVREC.map(r=>r.x_param))],cx=$('ovX').value;$('ovX').innerHTML=xs.map(x=>`<option value="${x}">${META.params[x]?META.params[x].label+' ['+META.params[x].unit+']':x}</option>`).join('');if(xs.includes(cx))$('ovX').value=cx;
@@ -671,7 +671,7 @@ async function ovDraw(){const rows=[...$('ovList').querySelectorAll('tr[data-i]'
  const recs=rows.map(tr=>tr.dataset.d+':'+tr.dataset.i).join(','),names=JSON.stringify(rows.map(tr=>tr.querySelector('.ovn').value));
  const r=await fetch(`/api/plot_overlay.svg?recs=${encodeURIComponent(recs)}&metric=${$('ovM').value}&names=${encodeURIComponent(names)}`);const t=await r.text();
  if(!r.ok){let e=t;try{e=JSON.parse(t).error;}catch(_){}$('ovMsg').textContent=e;return;}
- OVSVG=t;$('ovChart').innerHTML=t;$('ovMsg').textContent='';$('ovSvg').disabled=false;$('ovPng').disabled=false;$('ovFolder').disabled=false;}
+ OVSVG=t;OVRUNS=rows.map(tr=>({device:tr.dataset.d,id:tr.dataset.i}));$('ovChart').innerHTML=t;$('ovMsg').textContent='';$('ovSvg').disabled=false;$('ovPng').disabled=false;$('ovFolder').disabled=false;}
 function ovPng(){if(!OVSVG)return;const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=img.width*2;c.height=img.height*2;const g=c.getContext('2d');g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>dl(b,`hbfsweep_overlay_${$('ovM').value}.png`),'image/png');};
  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(OVSVG);}
 // ---- 0.6.3 내보내기: 고른 형식으로 지정 폴더(앱이 도는 컴퓨터)에 저장하거나 브라우저로 받기 ----
@@ -717,7 +717,7 @@ async function xBuild(T=CUR,many=false){const fmts=XF.filter(f=>$('xf_'+f).check
   if(!$('xsep').checked&&!$('xgrid').checked)throw new Error('"그래프마다 따로"나 "한 장"을 고르세요');}
  if(fmts.includes('csv'))files.push({name:`${T.id}.csv`,text:await (await fetch('/api/csv?'+q)).text(),meta:{...base,kind:'csv'}});
  if(fmts.includes('json')){const x=await (await fetch('/api/export/fields?'+q)).json();if(x.error)throw new Error(x.error);
-  files.push({name:`${T.id}_state.json`,text:JSON.stringify({...T,points:T.points.map(p=>({...p,...x.points[p.i]}))},null,1),meta:{...base,kind:'state'}});}
+  files.push({name:`${T.id}_state.json`,text:JSON.stringify({...T,...x.run,points:T.points.map(p=>({...p,...x.points[p.i]}))},null,1),meta:{...base,kind:'state'}});}
  if(fmts.includes('origin')){const om=xMetrics(T);if(!om.length&&!many)throw new Error('Origin으로 낼 결과값이 없습니다');if(om.length)files.push({name:`${T.id}_origin.txt`,text:await (await fetch(`/api/origin.txt?${q}&metrics=${om.join(',')}`)).text(),meta:{...base,metric:om.join(','),kind:'origin'}});}
  if(!files.length&&!many)throw new Error(T.axes.length?'저장할 것이 없습니다':'단일 실행은 그래프가 없어 CSV·JSON만 저장됩니다');
  return files;}
@@ -752,7 +752,8 @@ async function xRun(how){if(XSEL.size>1)return xRunMany(how);
   if(how==='folder'){$('xmsg').textContent=`저장 중 ${files.length}개 …`;
    const j=await (await fetch('/api/export',{method:'POST',headers:{'X-HBFSweep':'1'},body:JSON.stringify({dir:$('xdir').value,sub:$('xsub').value.trim(),files,note:$('title').textContent})})).json();
    $('xmsg').textContent=j.error?'저장 실패: '+j.error:`${j.written.length}개 저장 → ${j.dir}\n`+j.written.map(w=>'· '+w.path.split(/[\\/]/).pop()).join('\n')+rawMsg;}
-  else{for(const f of files)dl(await xBlob(f),'hbfsweep_'+f.name);$('xmsg').textContent=`${files.length}개를 브라우저 다운로드로 보냄`+rawMsg;}}
+  else{if(!files.some(f=>['csv','state','origin'].includes(f.meta.kind))){const r=await (await fetch('/api/export/run?'+curQ())).json();if(!r.error)files.push({name:`${CUR.id}_run_info.json`,text:JSON.stringify(r,null,1),meta:{}});}
+   for(const f of files)dl(await xBlob(f),'hbfsweep_'+f.name);$('xmsg').textContent=`${files.length}개를 브라우저 다운로드로 보냄`+rawMsg;}}
  catch(e){$('xmsg').textContent=e.message;}finally{$('xgo').disabled=$('xdl').disabled=false;}}
 async function xBlob(f){const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  if(f.text!=null)return new Blob([f.text],{type:f.name.endsWith('.svg')?'image/svg+xml':f.name.endsWith('.csv')?'text/csv':f.name.endsWith('.txt')?'text/plain':'application/json'});
@@ -761,7 +762,7 @@ async function xBlob(f){const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
 async function ovFolder(){if(!OVSVG)return;const fmts=['svg','png','pdf'].filter(f=>$('xf_'+f).checked);
  if(!fmts.length){$('ovMsg').textContent='내보내기에서 SVG/PNG/PDF 중 하나를 고르세요';return;}
  try{const d=new Date(),z=n=>String(n).padStart(2,'0'),stem=`overlay_${$('ovX').value}_${$('ovM').value}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
-  const files=await chartFiles(OVSVG,stem,{kind:'overlay',metric:$('ovM').value},fmts,+$('xscale').value||2);
+  const files=await chartFiles(OVSVG,stem,{kind:'overlay',metric:$('ovM').value,recs:OVRUNS},fmts,+$('xscale').value||2);
   const sub=`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_합친그래프`;
   const j=await (await fetch('/api/export',{method:'POST',headers:{'X-HBFSweep':'1'},body:JSON.stringify({dir:$('xdir').value,sub,files,note:'그래프 합치기'})})).json();
   $('ovMsg').textContent=j.error?'저장 실패: '+j.error:`${j.written.length}개 저장 → ${j.dir}`;}catch(e){$('ovMsg').textContent=e.message;}}

@@ -29,7 +29,7 @@ OLD_TOOLS = engine_select.Tools(SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF, REF_
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.15"
+APP_VERSION = "0.8.16"
 SERVER_MODE = os.environ.get("HBFSWEEP_SERVER", "").strip() == "1"     # 0.8.13: 여럿이 함께 쓰는 서버용. 기본 꺼짐 (개인 설치본은 전과 같음)
 ADMIN_ONLY = {"/api/update/apply": "업데이트는", "/api/shared/repo": "공유 저장소 주소는", "/api/shared/save/mode": "저장 방식은", "/api/shared/login": "GitHub 로그인은"}
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
@@ -771,11 +771,12 @@ def csv_text(points, more=None):
 
 
 def csv_more(st, run):
-    """CSV 뒤에 붙일 열: 분석용 값, 그리고 새 엔진을 고른 스윕이면 엔진과 스택 (이전 엔진의 CSV는 전과 같음)."""
+    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진을 고른 스윕이면 엔진과 스택, 맨 끝에 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값)."""
     sp = st.get("spec") or {}; pick = [k for k in ("hbfsim", "hbf_stack") if sp.get(k)]
+    ran = export_fields.run_csv(run_info(st))
     def f(have):
         cols, rows = export_fields.for_csv(st, run, have)
-        return cols + pick, [r + [sp[k] for k in pick] for r in rows]
+        return cols + pick + list(ran), [r + [sp[k] for k in pick] + list(ran.values()) for r in rows]
     return f
 
 
@@ -1036,6 +1037,21 @@ def store_read(device, sid):
         return SHARED.read(device, sid)
     f = STORE / re.sub(r"[^A-Za-z0-9._-]", "_", device) / (re.sub(r"[^A-Za-z0-9._-]", "_", sid) + ".json")
     return json.loads(f.read_text()) if f.is_file() else None
+
+
+def run_info(st):
+    """내보내는 파일에 적을 돌린 기기·걸린 시간·버전. 돌릴 때 남긴 저장소 기록에서만 읽음 (지금 설치된 버전으로 채우지 않음)."""
+    if "engines" not in st:                        # 이 서버에서 돈 스윕의 상태에는 없음
+        try:
+            st = store_read(DEVICE, st["id"]) or {"device": DEVICE}
+        except (OSError, ValueError):
+            st = {"device": DEVICE}
+    return export_fields.run_fields(st)
+
+
+def run_info_of(device, sid):
+    st, _ = state_of({"id": [str(sid or "")], "device": [str(device or "")]})
+    return run_info(st) if st else None
 
 
 def store_import(doc):
@@ -1371,9 +1387,9 @@ def origin_text(st, metrics):
     ms = [m for m in metrics if m in names]
     cols = [(f"x:{a}", *_name_unit(PARAMS[a]["label"], PARAMS[a]["unit"])) if a in PARAMS else (f"x:{a}", a, "") for a in axes]
     cols += [(m, *_name_unit(names[m])) for m in ms]
-    sp = st.get("spec", {})
-    note = " · ".join(str(x) for x in (st.get("id"), st.get("device"), str(sp.get("model") or "").replace(".json", ""), sp.get("basic_label") or sp.get("policy"),
-                                         sp.get("workload"), sp.get("request_mode"), engine_select.label(sp)) if x)
+    sp = st.get("spec", {}); ran = run_info(st)
+    note = " · ".join(str(x) for x in (st.get("id"), ran["device"], str(sp.get("model") or "").replace(".json", ""), sp.get("basic_label") or sp.get("policy"),
+                                         sp.get("workload"), sp.get("request_mode"), engine_select.label(sp), export_fields.run_note(ran)) if x)
     rows = ["\t".join(c[1] for c in cols), "\t".join(c[2] for c in cols), "\t".join([note] + [""] * (len(cols) - 1))]
     for p in st.get("points", []):
         m = p.get("metrics") or {}
@@ -1544,7 +1560,7 @@ class H(BaseHTTPRequestHandler):
             pts = raw_points(st["id"]) if st else []
             if not pts:
                 return self._json({"error": "원본 파일은 스윕을 돌린 기기에만 있음 (가져온 기록은 원본 없음)"}, 404)
-            return self._send(200, export.raw_zip(pts, st["id"]), "application/zip",
+            return self._send(200, export.raw_zip(pts, st["id"], run_info(st)), "application/zip",
                               {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}_raw.zip"'})
         if u.path == "/api/counts.zip":            # 0.7.11: 읽기·쓰기·지우기 횟수 파일만 (p 없으면 모든 점)
             st, _ = state_of(q); p = q.get("p", [""])[0]
@@ -1554,7 +1570,7 @@ class H(BaseHTTPRequestHandler):
             pts = [x for x in pts if x[1]]
             if not pts:
                 return self._json({"error": "횟수 파일 없음 ('횟수 기록'을 켜고 이 기기에서 돈 스윕만)"}, 404)
-            return self._send(200, export.raw_zip(pts, st["id"]), "application/zip",
+            return self._send(200, export.raw_zip(pts, st["id"], run_info(st)), "application/zip",
                               {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}{"_" + p if p else ""}_counts.zip"'})
         if u.path == "/api/pointfile":
             st, _ = state_of(q)
@@ -1568,7 +1584,10 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, path.read_bytes(), ctype, {"Content-Disposition": f'attachment; filename="{st["id"]}_{p}_{f}"'})
         if u.path == "/api/export/fields":         # JSON 내보내기에 붙일 분석용 값
             st, _ = state_of(q)
-            return self._json({"points": export_fields.for_json(st, raw_dir(st))}) if st else self._json({"error": "없음"}, 404)
+            return self._json({"run": run_info(st), "points": export_fields.for_json(st, raw_dir(st))}) if st else self._json({"error": "없음"}, 404)
+        if u.path == "/api/export/run":            # 돌린 기기·걸린 시간·버전만 (그래프만 받을 때)
+            st, _ = state_of(q)
+            return self._json(run_info(st)) if st else self._json({"error": "없음"}, 404)
         if u.path == "/api/csv":
             st, _ = state_of(q)
             if not st:
@@ -1678,12 +1697,12 @@ class H(BaseHTTPRequestHandler):
                 pts = raw_points(st["id"]) if st else []
                 if not pts:
                     raise ValueError("원본 파일은 스윕을 돌린 기기에만 있음 (가져온 기록은 원본 없음)")
-                return self._json(export.write_raw(body, pts, st["id"]))
+                return self._json(export.write_raw(body, pts, st["id"], run_info(st)))
             except (ValueError, OSError, TypeError) as e:
                 return self._json({"error": str(e)[:400]}, 400)
         if self.path == "/api/export_zip":        # 여러 결과를 zip 하나로 (브라우저로 받기)
             try:
-                f, size, miss = export.bundle(body.get("items") or [], lambda i, d: raw_points(i) if re.fullmatch(r"[\w-]+", i) else [])
+                f, size, miss = export.bundle(body.get("items") or [], lambda i, d: raw_points(i) if re.fullmatch(r"[\w-]+", i) else [], run_info_of)
             except (ValueError, OSError, TypeError, KeyError) as e:
                 return self._json({"error": str(e)[:400]}, 400)
             with f:
@@ -1692,7 +1711,7 @@ class H(BaseHTTPRequestHandler):
             return
         if self.path == "/api/export":
             try:
-                return self._json(export.write(body))
+                return self._json(export.write(body, run_info_of))
             except (ValueError, OSError, TypeError) as e:
                 return self._json({"error": str(e)[:400]}, 400)
         if self.path == "/api/cancel":

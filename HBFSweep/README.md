@@ -57,6 +57,13 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
 
+## 0.8.16: 결과 파일에 돌린 기기·걸린 시간·엔진 버전 (2026-12-27)
+결과를 돌릴 때 남긴 저장소 기록에서 읽으므로 전에 돌린 결과도 다시 내보내면 들어간다. 지금 설치된 버전으로 채우지 않으며, 기록에 없으면 빈칸이다. 기존 열·키·값은 그대로다.
+
+- CSV: 맨 끝에 `device`, `cpu`, `sweep_wall_s`(스윕 전체, 멈춰 있던 시간 제외), `app_version`, `hbfsim_version`, `serveloop_version`. 점마다 걸린 시간은 전처럼 `sec`.
+- JSON(`_state.json`)과 공유 저장소: `device`, `machine`(CPU, 코어, 메모리, OS), `wall_s`, `workers`, `engines`. Origin 텍스트: 3행 설명 칸.
+- 그래프(SVG·PNG·PDF)는 그림을 바꾸지 않고 폴더나 zip의 `manifest.json`에 파일마다 `run`으로 적음(합친 그래프는 `runs`). 브라우저로 그래프만 받으면 `<스윕id>_run_info.json`이 함께 내려감. RAW와 횟수 zip에는 `run_info.json`.
+
 ## 0.8.15: 시뮬레이션 엔진 고르기 (2026-12-25)
 기본 실행과 개발자 모드의 "시뮬레이션 엔진과 HBF 스택"에서 고른다. 고르지 않으면 이전 엔진이고 결과·기록·실험 키·CSV가 전과 같다.
 

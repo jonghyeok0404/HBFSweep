@@ -117,8 +117,18 @@ def decode(f):
     raise ValueError("파일 내용 없음")
 
 
-def write(body):
-    """POST /api/export 본문 → 쓴 파일 목록. 하위 폴더(sub)는 저장 폴더 안에 만든다."""
+def _entry(meta, info_of):
+    """manifest.json 한 줄에 적을 것: 어느 스윕인지와 돌린 기기·걸린 시간·버전. 합친 그래프(recs)는 runs에 스윕마다."""
+    out = {k: v for k, v in meta.items() if k in ("sweep", "device", "metric", "kind")}
+    if info_of and meta.get("sweep"):
+        out["run"] = info_of(meta.get("device"), meta["sweep"])
+    if info_of and isinstance(meta.get("recs"), list):
+        out["runs"] = [{"sweep": r.get("id"), **(info_of(r.get("device"), r.get("id")) or {})} for r in meta["recs"] if isinstance(r, dict)]
+    return out
+
+
+def write(body, info_of=None):
+    """POST /api/export 본문 → 쓴 파일 목록. 하위 폴더(sub)는 저장 폴더 안에 만든다. info_of(기기, 스윕id) → 돌린 기기·걸린 시간·버전."""
     base = resolve_dir(body.get("dir") or current_dir())
     sub = body.get("sub")
     target = base / safe_part(sub, "하위 폴더 이름") if sub else base
@@ -148,7 +158,7 @@ def write(body):
         while p.exists():                     # 덮어쓰지 않음
             p = target / f"{stem}_{k}.{ext}"; k += 1
         p.write_bytes(data)
-        written.append({"path": str(p), "bytes": len(data), **{k2: v for k2, v in meta.items() if k2 in ("sweep", "device", "metric", "kind")}})
+        written.append({"path": str(p), "bytes": len(data), **_entry(meta, info_of)})
     man = target / "manifest.json"
     try:
         doc = json.loads(man.read_text()) if man.exists() else {"schema": "hbfsweep.export/1", "files": []}
@@ -160,7 +170,7 @@ def write(body):
     return {"dir": str(target), "written": written}
 
 
-def write_raw(body, pts, sid):
+def write_raw(body, pts, sid, info=None):
     """0.7.0: 점별 원본 파일(설정·명령·엔진 결과·횟수 CSV)을 <저장 폴더>/<하위 폴더>/raw_<스윕id>/ 에 복사 (덮어쓰지 않음)."""
     base = resolve_dir(body.get("dir") or current_dir())
     sub = body.get("sub")
@@ -182,18 +192,20 @@ def write_raw(body, pts, sid):
             if dst.exists():
                 dst = root / name / f"{f.parent.name}_{f.name}"
             shutil.copy2(f, dst); n += 1
+    if info:
+        (root / "run_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     man = target / "manifest.json"
     try:
         doc = json.loads(man.read_text()) if man.exists() else {"schema": "hbfsweep.export/1", "files": []}
     except ValueError:
         doc = {"schema": "hbfsweep.export/1", "files": []}
-    doc["files"].append({"path": root.name + "/", "kind": "raw", "sweep": sid, "files": n, "bytes": total,
+    doc["files"].append({"path": root.name + "/", "kind": "raw", "sweep": sid, "files": n, "bytes": total, **({"run": info} if info else {}),
                          "saved": time.strftime("%Y-%m-%d %H:%M:%S %z")})
     man.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
     return {"dir": str(root), "written": [{"path": str(root), "bytes": total, "kind": "raw"}], "files": n}
 
 
-def bundle(items, raw_of):
+def bundle(items, raw_of, info_of=None):
     """여러 결과를 zip 하나로 → (임시 파일, 크기, 빠진 것 수). items: [{item, files, raw, id, device}], raw_of(id, device) → 원본 목록."""
     if not items:
         raise ValueError("내보낼 결과가 없습니다")
@@ -206,12 +218,13 @@ def bundle(items, raw_of):
                     a = f"{folder}/{stem}_{k}.{ext}"; k += 1
                 seen.add(a); return a
             for it in items:
-                folder = safe_part(it.get("item") or it.get("id"), "결과 폴더 이름")
+                folder = safe_part(it.get("item") or it.get("id"), "결과 폴더 이름"); lines = []
                 for f in it.get("files") or []:
                     name = safe_part(f.get("name"), "파일 이름"); data = decode(f); total += len(data)
                     if name.rsplit(".", 1)[-1].lower() not in EXTS:
                         raise ValueError(f"허용하지 않는 형식: {name}")
-                    z.writestr(arc(folder, name), data)
+                    a = arc(folder, name); z.writestr(a, data)
+                    lines.append({"path": a.split("/", 1)[1], "bytes": len(data), **_entry(f.get("meta") or {}, info_of)})
                 if it.get("raw"):
                     pts = raw_of(str(it.get("id") or ""), str(it.get("device") or ""))
                     if not pts:
@@ -222,8 +235,13 @@ def bundle(items, raw_of):
                     for name, fs in pts:
                         for f in fs:
                             z.write(f, arc(f"{folder}/raw/{name}", f.name if f.name != "result.json" else f"{f.parent.name}_result.json"))
+                    if pts:
+                        lines.append({"path": "raw/", "kind": "raw", "sweep": it.get("id"), "files": sum(len(fs) for _, fs in pts),
+                                      **({"run": info_of(it.get("device"), it.get("id"))} if info_of else {})})
                 elif not it.get("files"):
                     notes.append(f"{folder}: 고른 형식으로 낼 것이 없음")
+                if lines:
+                    z.writestr(arc(folder, "manifest.json"), json.dumps({"schema": "hbfsweep.export/1", "files": lines}, ensure_ascii=False, indent=1))
             if notes:
                 z.writestr("빠진_것.txt", "\n".join(notes) + "\n")
         size = tmp.tell(); tmp.seek(0, 2); size = tmp.tell(); tmp.seek(0)
@@ -232,11 +250,13 @@ def bundle(items, raw_of):
         tmp.close(); raise
 
 
-def raw_zip(pts, sid):
+def raw_zip(pts, sid, info=None):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, fs in pts:
             for f in fs:
                 arc = f"raw_{sid}/{name}/" + (f.name if f.name != "result.json" else f"{f.parent.name}_result.json")
                 z.write(f, arc)
+        if info:
+            z.writestr(f"raw_{sid}/run_info.json", json.dumps(info, ensure_ascii=False, indent=1))
     return buf.getvalue()

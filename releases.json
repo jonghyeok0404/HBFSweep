@@ -2,9 +2,16 @@
  "schema": "hbfsweep.releases/1",
  "apps": {
   "HBFSweep": {
-   "version": "0.8.15",
+   "version": "0.8.16",
    "date": "2026-12-27",
    "history": [
+    {
+     "version": "0.8.16",
+     "date": "2026-12-27",
+     "notes": [
+      "결과 파일에 돌린 기기, 걸린 시간, 앱·엔진 버전을 적습니다. CSV는 맨 끝 열, JSON과 Origin 텍스트는 파일 안, 그래프와 RAW는 함께 저장되는 manifest.json이나 run_info.json에 들어갑니다. 전에 돌린 결과도 다시 내보내면 들어가고, 기존 열과 결과값은 그대로입니다."
+     ]
+    },
     {
      "version": "0.8.15",
      "date": "2026-12-27",
