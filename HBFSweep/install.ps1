@@ -8,7 +8,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"   # 0.7.7: 한글 사용자 이름이 든 Python 경로가 깨지지 않게
 
 function Restore-Builds {   # 실패로 끝날 때: 옮겨 둔 예전 빌드를 되돌림
-  foreach ($n in "HBFSim", "HBFSim-pagecount") { $b = "engines\$n\build"
+  foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount") { $b = "engines\$n\build"
     if (Test-Path "$b.moved") { if (Test-Path $b) { Remove-Item $b -Recurse -Force }; Rename-Item "$b.moved" "build" } }
 }
 function Fail($m) { Restore-Builds; Write-Host "오류: $m" -ForegroundColor Red; exit 1 }
@@ -20,6 +20,7 @@ $Device = $Device -replace '[^A-Za-z0-9._-]', '_'
 [IO.File]::WriteAllText("$PSScriptRoot\device.txt", "$Device`n")
 
 $HBFSIM_REF    = if ($env:HBFSIM_REF)    { $env:HBFSIM_REF }    else { "2f76b468490f4eff936d90d6b9acbca5fdce7191" }  # FlashLabAE/HBFSim main (2026-12-02)
+$HBFSIM_NEW_REF = if ($env:HBFSIM_NEW_REF) { $env:HBFSIM_NEW_REF } else { "1d0d196cf4d3473979bddd3afe286134c674cf1f" }  # 앱에서 고를 수 있는 새 엔진: main (2026-12-22)
 $SERVELOOP_REF = if ($env:SERVELOOP_REF) { $env:SERVELOOP_REF } else { "7d5d7a4b767d131225cd93bb6f8056f4ef67b278" }  # FlashLabAE/ServeLoop main (2026-10-31)
 
 # 1) Python 3.10+ (py 런처 우선)
@@ -103,6 +104,38 @@ function Build-PageCount {
 Write-Host "페이지별 횟수 집계용 엔진 빌드 ..."
 $PAGE_OK = if (Build-PageCount) { "yes" } else { "no" }
 if ($PAGE_OK -eq "no") { Write-Host "주의: 페이지별 횟수 집계용 엔진을 만들지 못했습니다 (engines\cmake_pagecount.log). 나머지 기능은 그대로 됩니다" -ForegroundColor Yellow }
+# 0.8.15: 새 엔진. 이전 엔진(engines\HBFSim)은 그대로 두고 옆에 따로 받아 빌드. 실패해도 이전 엔진으로는 전과 같이 돌아감
+$NEW = "HBFSim-1d0d196"
+function Build-One($name, $log) {
+  & $CMAKE -S "engines/$name" -B "engines/$name/build" -G $GEN -DCMAKE_BUILD_TYPE=Release `
+    "-DCMAKE_C_COMPILER=$CC" "-DCMAKE_CXX_COMPILER=$CXX" "-DPython3_EXECUTABLE=$PY" `
+    "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++" *> $log
+  if ($LASTEXITCODE) { return $false }
+  & $CMAKE --build "engines/$name/build" --parallel $J --target hbfsim hbfsim_reference *>> $log
+  return ($LASTEXITCODE -eq 0)
+}
+function Copy-Engine($from, $to, $what) {   # 옆 폴더로 복제하고 새 엔진 커밋으로 맞춤
+  if (-not (Test-Path "engines\$to\.git")) { & $GIT -c core.autocrlf=false clone --quiet --no-hardlinks "engines\$from" "engines\$to" | Out-Host; if ($LASTEXITCODE) { return $false } }
+  & $GIT -C "engines\$to" config core.autocrlf false
+  & $GIT -C "engines\$to" fetch --quiet "$PSScriptRoot\engines\$from" $what | Out-Host; if ($LASTEXITCODE) { return $false }
+  & $GIT -C "engines\$to" checkout --quiet --force $HBFSIM_NEW_REF | Out-Host; return ($LASTEXITCODE -eq 0)
+}
+function Build-New {
+  if (-not (Copy-Engine "HBFSim" $NEW "refs/remotes/origin/main")) { return $false }
+  Test-Moved $NEW | Out-Host
+  return (Build-One $NEW "engines\cmake_new.log")
+}
+function Build-NewPageCount {
+  if (-not (Copy-Engine $NEW "$NEW-pagecount" "HEAD")) { return $false }
+  & $GIT -C "engines\$NEW-pagecount" apply --ignore-whitespace "$PSScriptRoot\patches\hbfsim-page-counts.patch" | Out-Host; if ($LASTEXITCODE) { return $false }
+  Test-Moved "$NEW-pagecount" | Out-Host
+  return (Build-One "$NEW-pagecount" "engines\cmake_new_pagecount.log")
+}
+Write-Host "새 엔진 (HBFSim 1d0d196) 빌드 ..."
+$NEW_OK = if (Build-New) { "yes" } else { "no" }
+$NEW_PAGE_OK = "no"
+if ($NEW_OK -eq "yes") { if (Build-NewPageCount) { $NEW_PAGE_OK = "yes" } else { Write-Host "주의: 새 엔진의 페이지별 횟수 집계용 사본을 만들지 못했습니다 (engines\cmake_new_pagecount.log)" -ForegroundColor Yellow } }
+else { Write-Host "주의: 새 엔진(HBFSim 1d0d196)을 만들지 못했습니다 (engines\cmake_new.log). 이전 엔진은 그대로 됩니다" -ForegroundColor Yellow }
 $BUILD_S = [int]((Get-Date) - $t0).TotalSeconds
 $SIM = "engines\HBFSim\build\hbfsim.exe"
 if (-not (Test-Path $SIM)) { Fail "빌드 결과 $SIM 이 없습니다" }
@@ -113,9 +146,9 @@ $PYV = (& $PY -c "import platform; print(platform.python_version())")
 $lock = @(
   "device=$Device", "python=$PY", "python_version=$PYV", "cmake=$CMAKE_V", "compiler=$GCC_V",
   "hbfsim=$(& $GIT -C engines/HBFSim rev-parse HEAD)", "serveloop=$(& $GIT -C engines/ServeLoop rev-parse HEAD)",
-  "page_count_engine=$PAGE_OK", "build_seconds=$BUILD_S", "installed=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')", "platform=windows"
+  "hbfsim_new=$HBFSIM_NEW_REF", "hbfsim_new_ok=$NEW_OK", "page_count_engine=$PAGE_OK", "page_count_engine_new=$NEW_PAGE_OK", "build_seconds=$BUILD_S", "installed=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')", "platform=windows"
 ) -join "`n"
 [IO.File]::WriteAllText("$PSScriptRoot\engines\engines.lock", "$lock`n")
-foreach ($n in "HBFSim", "HBFSim-pagecount") { if (Test-Path "engines\$n\build.moved") { Remove-Item "engines\$n\build.moved" -Recurse -Force } }
+foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount") { if (Test-Path "engines\$n\build.moved") { Remove-Item "engines\$n\build.moved" -Recurse -Force } }
 Write-Host "설치 완료 ($BUILD_S 초 빌드). 실행: HBFSweep.bat 더블클릭 또는 start.bat" -ForegroundColor Green
 Write-Host $lock

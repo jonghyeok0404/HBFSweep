@@ -60,6 +60,8 @@ def main():
     ap.add_argument("--y", nargs=4, metavar=("PARAM", "START", "END", "STEP"))
     ap.add_argument("--metric", default="tpot")
     ap.add_argument("--fixed", nargs="*", default=[], metavar="PARAM=VALUE")
+    ap.add_argument("--hbfsim", default="", choices=["", "1d0d196"], help="엔진: 비우면 이전 엔진, 1d0d196 = 새 엔진")
+    ap.add_argument("--hbf-stack", default="1024", choices=["1024", "256"], help="새 엔진의 HBF 스택: 1024 = 새 기본 스택, 256 = 이전 스택")
     ap.add_argument("--requests", default="4,256,16", help="간단 요청일 때: 개수,입력토큰,출력토큰")
     ap.add_argument("--rate", type=float, default=2000)
     ap.add_argument("--peak-tflops", type=float, default=835)
@@ -91,9 +93,12 @@ def main():
     elif a.resume:
         sid = a.resume
         try:
-            print("이어서 하기:", json.loads(call(a.server + "/api/resume", {"id": sid, "failed": a.resume_failed}))["points"], "점", flush=True)
+            j = json.loads(call(a.server + "/api/resume", {"id": sid, "failed": a.resume_failed}))
         except urllib.error.HTTPError as e:
             sys.exit("이어서 하지 못함: " + e.read().decode())
+        if "position" in j:
+            print(f"대기열에 넣음 ({j['position']}번째). 진행과 결과는 화면에서 확인하세요"); return
+        print("이어서 하기:", j["points"], "점", flush=True)
         wait(a.server, sid)
     else:
         model = next((m for m in meta["models"] if m.startswith(a.model)), None) or sys.exit(f"모델 없음: {a.model}")
@@ -120,10 +125,15 @@ def main():
           body = {"model": model, "policy": a.policy, "sim_cost": a.sim_cost, "request_mode": a.request_mode, "workload": a.workload,
                 "kv_cold": a.kv_cold, "full_requests": a.full_requests, "sample_rate": a.sample_rate, "peak_tflops": a.peak_tflops, "efficiency": a.efficiency, "workers": a.workers,
                 "requests": {"count": n, "prompt": pr, "output": out, "rate": a.rate}, "axes": axes, "fixed": fixed}
+        if a.hbfsim:
+            body.update(hbfsim=a.hbfsim, hbf_stack=a.hbf_stack)
         try:
-            sid = json.loads(call(a.server + "/api/start", body))["id"]
+            j = json.loads(call(a.server + "/api/start", body))
         except urllib.error.HTTPError as e:
             sys.exit("시작 실패: " + e.read().decode())
+        if j.get("queued"):                       # 0.8.13: 여럿이 쓰는 서버는 언제나 대기열로
+            print(f"대기열에 넣음 ({j['position']}번째). 진행과 결과는 화면에서 확인하세요"); return
+        sid = j["id"]
         print("스윕 시작:", sid, flush=True)
         wait(a.server, sid)
     s = json.loads(call(f"{a.server}/api/sweep?id={sid}"))

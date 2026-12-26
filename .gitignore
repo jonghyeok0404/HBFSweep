@@ -4,6 +4,8 @@ store/
 exports/
 runtimes/
 .update/
+.shared/
+shared.json
 backup_*/
 __pycache__/
 .DS_Store
