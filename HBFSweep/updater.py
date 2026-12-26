@@ -3,7 +3,7 @@
 - 저장소 주소는 update_config.json. 비공개 저장소면 이 컴퓨터의 Git 로그인을 그대로 쓴다. 앱은 비밀번호·토큰을 읽거나 저장하지 않는다.
 - 저장소 구조: releases.json (앱별 버전·바뀐 점) + <앱 이름>/ (앱 파일).
 - 적용 순서: 받은 파일 검사 → 바뀌는 파일 백업 → 교체 → (엔진 조건이 바뀌었으면) install 다시 실행 → 앱 다시 시작. 실패하면 백업으로 되돌림.
-- engines/ runs/ store/ exports/ runtimes/ 와 기기 이름·설정·대기열은 건드리지 않는다.
+- engines/ runs/ store/ exports/ runtimes/ .shared/ 와 기기 이름·설정·대기열은 건드리지 않는다.
 """
 import hashlib, io, json, os, re, shutil, stat, subprocess, sys, tarfile, threading, time
 from pathlib import Path
@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 CONF, WORK = HERE / "update_config.json", HERE / ".update"
 REPO, REF = WORK / "repo", "refs/hbfsweep/latest"
 WINDOWS = os.name == "nt"
-KEEP = {"engines", "runs", "store", "exports", "runtimes", ".update", ".git", "device.txt", "settings.json", "queue.json"}   # 업데이트가 절대 쓰지 않는 이름
+KEEP = {"engines", "runs", "store", "exports", "runtimes", ".update", ".shared", ".git", "device.txt", "settings.json", "shared.json", "queue.json"}   # 업데이트가 절대 쓰지 않는 이름
 CHECK_EVERY_S = 6 * 3600
 
 
@@ -58,24 +58,8 @@ class Updater:
         self.private = c.get("private") is True
         return url, branch
 
-    def git(self, *args, timeout=60, interactive=False, text=True):
-        exe = shutil.which("git")
-        if not exe and WINDOWS:
-            p = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/cmd/git.exe"
-            exe = str(p) if p.exists() else None
-        if not exe:
-            raise UpdateError("git을 찾지 못함", "git")
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "LANGUAGE": "C"}
-        if not interactive:                 # 자동 확인 때는 로그인 창을 띄우지 않음
-            env.update({"GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"})
-        try:
-            r = subprocess.run([exe, "-c", "core.autocrlf=false", "-c", "core.askPass=", "-C", str(REPO), *args], capture_output=True, timeout=timeout,
-                               env=env, stdin=subprocess.DEVNULL, **({"creationflags": 0x08000000} if WINDOWS else {}))
-        except subprocess.TimeoutExpired:
-            raise UpdateError("시간 안에 응답이 없음 (인터넷 연결 또는 로그인 창 확인)", "network") from None
-        if r.returncode:
-            raise git_error(r.stderr.decode("utf-8", "replace"))
-        return r.stdout.decode("utf-8", "replace") if text else r.stdout
+    def git(self, *args, **k):
+        return run_git(REPO, *args, **k)
 
     # ---- 확인 ------------------------------------------------------------------
     def check(self, interactive=False):
@@ -235,6 +219,31 @@ class Updater:
 class UpdateError(Exception):
     def __init__(self, msg, kind):
         super().__init__(msg); self.kind = kind
+
+
+def run_git(repo, *args, timeout=60, interactive=False, text=True, conf=(), data=None, ssh=None):
+    """conf: git -c 설정, data: 표준 입력으로 넣을 bytes, ssh: 이 명령에만 쓸 ssh 명령. 공유 저장소(shared.py)도 씀."""
+    exe = shutil.which("git")
+    if not exe and WINDOWS:
+        p = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/cmd/git.exe"
+        exe = str(p) if p.exists() else None
+    if not exe:
+        raise UpdateError("git을 찾지 못함", "git")
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "LANGUAGE": "C"}
+    if not interactive:                 # 자동 확인 때는 로그인 창을 띄우지 않음
+        env.update({"GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"})
+    if ssh:
+        env["GIT_SSH_COMMAND"] = ssh
+    cs = [x for c in ("core.autocrlf=false", "core.askPass=", *conf) for x in ("-c", c)]
+    try:
+        r = subprocess.run([exe, *cs, "-C", str(repo), *args], capture_output=True, timeout=timeout, env=env,
+                           **({"input": data} if data is not None else {"stdin": subprocess.DEVNULL}), **({"creationflags": 0x08000000} if WINDOWS else {}))
+    except subprocess.TimeoutExpired:
+        raise UpdateError("시간 안에 응답이 없음 (인터넷 연결 또는 로그인 창 확인)", "network") from None
+    if r.returncode:
+        err = r.stderr.decode("utf-8", "replace"); e = git_error(err); e.raw = err
+        raise e
+    return r.stdout.decode("utf-8", "replace") if text else r.stdout
 
 
 def git_error(err):

@@ -171,7 +171,7 @@ def features(r):
     main = (r.get("model"), mode, js(w), "" if mode == "engine" else r.get("policy"), "" if mode == "simple" else r.get("workload"),
             num(r.get("sample_rate")) if mode == "full" else None, num(r.get("hbm_stacks") or p.get("hbm_stacks")), num(r.get("hbf_stacks") or p.get("hbf_stacks")),
             num(p.get("batch")) or 32.0)
-    return main, (r.get("counts") or "false", r.get("page_counts") or "false"), (r.get("hbfsim") or "", r.get("serveloop") or "")
+    return main, (r.get("counts") or "false", r.get("page_counts") or "false"), (r.get("hbfsim") or "", r.get("serveloop") or "", json.loads(r.get("options") or "{}").get("hbf_stack") or "256")
 
 
 # 범위 = 맞는 스윕들의 점당 시간 최소~최대를 넓힌 것 (one: 맞는 스윕이 하나뿐일 때). 배수는 지난 스윕의 시간을 맞혀 보며 정함

@@ -9,6 +9,7 @@ DEV="${1:-$(cat device.txt 2>/dev/null || true)}"
 [ -n "$DEV" ] || { DEV="$( (scutil --get LocalHostName 2>/dev/null || hostname -s) | head -1 | tr "A-Z" "a-z" | tr -c "a-z0-9._\n-" "-")"; echo "기기 이름을 주지 않아 컴퓨터 이름을 씁니다: $DEV (바꾸려면 ./install.sh <이름>)"; }
 echo "$DEV" > device.txt
 HBFSIM_REF="${HBFSIM_REF:-2f76b468490f4eff936d90d6b9acbca5fdce7191}"      # FlashLabAE/HBFSim main (2026-12-02)
+HBFSIM_NEW_REF="${HBFSIM_NEW_REF:-1d0d196cf4d3473979bddd3afe286134c674cf1f}"  # 앱에서 고를 수 있는 새 엔진: main (2026-12-22)
 SERVELOOP_REF="${SERVELOOP_REF:-7d5d7a4b767d131225cd93bb6f8056f4ef67b278}"  # FlashLabAE/ServeLoop main (2026-10-31)
 PY=""
 for p in python3.15 python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
@@ -40,7 +41,7 @@ check_moved() {
 }
 finish_builds() {
   local n
-  for n in HBFSim HBFSim-pagecount; do
+  for n in HBFSim HBFSim-pagecount HBFSim-1d0d196 HBFSim-1d0d196-pagecount; do
     [ -d "engines/$n/build.moved" ] || continue
     if [ "$BUILD_DONE" = yes ]; then rm -rf "engines/$n/build.moved"
     else rm -rf "engines/$n/build"; mv "engines/$n/build.moved" "engines/$n/build"; fi
@@ -59,6 +60,21 @@ if { [ -d "$PC/.git" ] || git clone --quiet --no-hardlinks engines/HBFSim "$PC";
   && cmake -S "$PC" -B "$PC/build" -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$PY" > engines/cmake_pagecount.log 2>&1 \
   && cmake --build "$PC/build" --parallel "$J" --target hbfsim hbfsim_reference >> engines/cmake_pagecount.log 2>&1; then PAGE_OK=yes
 else echo "주의: 페이지별 횟수 집계용 엔진을 만들지 못했습니다 (engines/cmake_pagecount.log). 나머지 기능은 그대로 됩니다"; fi
+# 0.8.15: 새 엔진. 이전 엔진(engines/HBFSim)은 그대로 두고 옆에 따로 받아 빌드. 실패해도 이전 엔진으로는 전과 같이 돌아감
+NEW=HBFSim-1d0d196; NEW_OK=no; NEW_PAGE_OK=no
+build_one() {  # 폴더 로그
+  cmake -S "engines/$1" -B "engines/$1/build" -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$PY" > "engines/$2" 2>&1 \
+    && cmake --build "engines/$1/build" --parallel "$J" --target hbfsim hbfsim_reference >> "engines/$2" 2>&1
+}
+if { [ -d "engines/$NEW/.git" ] || git -c advice.detachedHead=false clone --quiet --no-hardlinks engines/HBFSim "engines/$NEW"; } \
+  && git -C "engines/$NEW" fetch --quiet "$PWD/engines/HBFSim" refs/remotes/origin/main && git -C "engines/$NEW" checkout --quiet "$HBFSIM_NEW_REF" \
+  && check_moved "$NEW" && build_one "$NEW" cmake_new.log; then
+  NEW_OK=yes; echo "$NEW $(git -C "engines/$NEW" log -1 --format='%h %ci')"
+  if { [ -d "engines/$NEW-pagecount/.git" ] || git -c advice.detachedHead=false clone --quiet --no-hardlinks "engines/$NEW" "engines/$NEW-pagecount"; } \
+    && git -C "engines/$NEW-pagecount" fetch --quiet "$PWD/engines/$NEW" HEAD && git -C "engines/$NEW-pagecount" checkout --quiet --force "$HBFSIM_NEW_REF" \
+    && git -C "engines/$NEW-pagecount" apply "$PATCH" && check_moved "$NEW-pagecount" && build_one "$NEW-pagecount" cmake_new_pagecount.log; then NEW_PAGE_OK=yes
+  else echo "주의: 새 엔진의 페이지별 횟수 집계용 사본을 만들지 못했습니다 (engines/cmake_new_pagecount.log)"; fi
+else echo "주의: 새 엔진(HBFSim 1d0d196)을 만들지 못했습니다 (engines/cmake_new.log). 이전 엔진은 그대로 됩니다"; fi
 BUILD_S=$(( $(date +%s) - T0 ))
 [ -x engines/HBFSim/build/hbfsim ] || { echo "빌드 결과 build/hbfsim 이 없습니다"; exit 1; }
 BUILD_DONE=yes
@@ -69,7 +85,10 @@ python_version=$("$PY" -c 'import platform; print(platform.python_version())')
 cmake=$CMAKE_V
 hbfsim=$(git -C engines/HBFSim rev-parse HEAD)
 serveloop=$(git -C engines/ServeLoop rev-parse HEAD)
+hbfsim_new=$(git -C "engines/$NEW" rev-parse HEAD 2>/dev/null || echo -)
+hbfsim_new_ok=$NEW_OK
 page_count_engine=$PAGE_OK
+page_count_engine_new=$NEW_PAGE_OK
 page_count_patch=$(shasum -a 256 "$PATCH" | cut -c1-16)
 build_seconds=$BUILD_S
 installed=$(date '+%Y-%m-%d %H:%M:%S %z')
