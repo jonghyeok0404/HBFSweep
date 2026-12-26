@@ -29,7 +29,7 @@ OLD_TOOLS = engine_select.Tools(SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF, REF_
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.16"
+APP_VERSION = "0.8.17"
 SERVER_MODE = os.environ.get("HBFSWEEP_SERVER", "").strip() == "1"     # 0.8.13: 여럿이 함께 쓰는 서버용. 기본 꺼짐 (개인 설치본은 전과 같음)
 ADMIN_ONLY = {"/api/update/apply": "업데이트는", "/api/shared/repo": "공유 저장소 주소는", "/api/shared/save/mode": "저장 방식은", "/api/shared/login": "GitHub 로그인은"}
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
@@ -373,6 +373,9 @@ class Sweep:
         self.tools = engine_select.tools(OLD_TOOLS, spec)
         if self.stack and not (self.tools.sim.exists() and self.tools.ref.exists()):
             raise ValueError("새 엔진이 설치돼 있지 않음: install.sh (Windows는 install.bat)를 다시 실행하세요")
+        self.serveloop = engine_select.serveloop(SERVELOOP, spec)
+        if spec.get("serveloop") and not engine_select.serveloop_ok(self.serveloop):
+            raise ValueError("ServeLoop 수정판이 설치돼 있지 않음: install.sh (Windows는 install.bat)를 다시 실행하세요")
         share = share_save.clean_share(spec.pop("share", None))     # 누가 돌렸는지와 공유 폴더. 넣지 않으면 기록이 전과 같음
         if share:
             spec["share"] = share
@@ -538,7 +541,7 @@ class Sweep:
                                                         int(spec["engine_steps"]), self.run_config["compute"]["peak_tflops"],
                                                         self.run_config["compute"]["efficiency"], self.dir / "engine")
         (self.dir / "sweep.json").write_text(json.dumps({"id": self.id, "spec": spec, "axes": self.axes,
-            "base_cfg": str(BASE_CFG) if not self.basic else spec["system"], "simulator": str(self.tools.sim), "serveloop": str(SERVELOOP), "workers": workers}, indent=1, ensure_ascii=False))
+            "base_cfg": str(BASE_CFG) if not self.basic else spec["system"], "simulator": str(self.tools.sim), "serveloop": str(self.serveloop), "workers": workers}, indent=1, ensure_ascii=False))
         if not self.dry:
             threading.Thread(target=self._run, daemon=True).start()
 
@@ -560,11 +563,11 @@ class Sweep:
             f.write(" ".join(cmd) + "\n")
         with open(d / f"{name}.out", "w") as fo, open(d / f"{name}.err", "w") as fe:
             if WINDOWS:   # 0.6.4: 새 프로세스 그룹 (중단 시 taskkill /T로 이 트리만 종료)
-                pr = subprocess.Popen(cmd, cwd=str(SERVELOOP), stdout=fo, stderr=fe,
+                pr = subprocess.Popen(cmd, cwd=str(self.serveloop), stdout=fo, stderr=fe,
                                       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
                                       env={**os.environ, **(env or {})})
             else:
-                pr = subprocess.Popen(cmd, cwd=str(SERVELOOP), stdout=fo, stderr=fe, start_new_session=True,
+                pr = subprocess.Popen(cmd, cwd=str(self.serveloop), stdout=fo, stderr=fe, start_new_session=True,
                                       env={**os.environ, **(env or {})})
             with self.lock:
                 self.procs[pt["i"]] = pr
@@ -615,7 +618,7 @@ class Sweep:
         d.mkdir()
         write_cfg(d / "system.cfg", pt["ov"], self.base_text)
         sp = self.spec
-        model = str(SERVELOOP / "models" / sp["model"])
+        model = str(self.serveloop / "models" / sp["model"])
         pc = bool(sp.get("page_counts"))
         page_env = {"HBFSIM_PAGE_COUNTS": str(d.resolve() / counts.PAGE_BIN)} if pc else {}
         pt["status"] = "running"; t0 = time.time(); pt["started"] = t0
@@ -644,7 +647,7 @@ class Sweep:
                                  "--system", str(d / "system.cfg"), "--simulator", str(self.tools.sim), "--policy", sp["policy"],
                                  "--kv-budget-tokens", str(self.kv_tokens), "--margin", str(KV_MARGIN),
                                  "--kv-cold", sp.get("kv_cold", "none"),
-                                 "--out", str(d / "placement.json")], env={"PYTHONPATH": str(SERVELOOP)})
+                                 "--out", str(d / "placement.json")], env={"PYTHONPATH": str(self.serveloop)})
                 pt["placement"] = json.loads(out.strip().splitlines()[-1])
                 pl = pt["placement"]
                 need = pl.get("kv_budget", 0) / KV_MARGIN       # 32 시퀀스 KV (여유 제외)
@@ -660,7 +663,7 @@ class Sweep:
             else:      # 0.8.8: 컨트롤러 예약분이 실행 여유(5 %)보다 큰 구성(HBM이 작을 때)만 고친 배치를 쓰고, 나머지는 프리셋 그대로
                 out = self._exec(pt, d, "placement", [sys.executable, str(HERE / "paper_place.py"), "--model", model,
                                  "--system", str(d / "system.cfg"), "--simulator", str(self.tools.sim), "--preset", sp["policy"],
-                                 "--out", str(d / "placement.json")], env={"PYTHONPATH": str(SERVELOOP)})
+                                 "--out", str(d / "placement.json")], env={"PYTHONPATH": str(self.serveloop)})
                 placement = str(d / "placement.json") if json.loads(out.strip().splitlines()[-1])["adjusted"] else sp["policy"]
             common = ["--model", model, "--system", str(d / "system.cfg"), "--placement", placement,
                       "--run-config", str(self.dir / "run-config.json"), "--simulator", str(self.tools.sim)]
@@ -693,11 +696,11 @@ class Sweep:
                 run = [sys.executable, str(HERE / "plane_count.py"), str(d), str(geom["planes"]), "--"] + run[3:]
                 if pc:      # 이 실행만 집계용 엔진으로 (배치 계산·스냅샷은 원본 엔진)
                     run = [str(self.tools.count_sim) if x == str(self.tools.sim) else x for x in run]
-            env = {"PYTHONPATH": str(SERVELOOP), **page_env} if geom else None
+            env = {"PYTHONPATH": str(self.serveloop), **page_env} if geom else None
             if sp["request_mode"] == "full":      # 0.8.8: 진행률 기록 (결과값은 동일)
                 if not geom:
                     run = [sys.executable, str(HERE / "run_progress.py"), str(d), "--"] + run[3:]
-                env = {"PYTHONPATH": str(SERVELOOP), **(env or {}), "HBFSWEEP_PROGRESS": "1"}
+                env = {"PYTHONPATH": str(self.serveloop), **(env or {}), "HBFSWEEP_PROGRESS": "1"}
             self._exec(pt, d, "run", run, env=env)
             res = sorted((d / "out").glob("*/result.json"))
             if not res:
@@ -771,8 +774,8 @@ def csv_text(points, more=None):
 
 
 def csv_more(st, run):
-    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진을 고른 스윕이면 엔진과 스택, 맨 끝에 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값)."""
-    sp = st.get("spec") or {}; pick = [k for k in ("hbfsim", "hbf_stack") if sp.get(k)]
+    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진이나 ServeLoop 수정판을 고른 스윕이면 그 값, 맨 끝에 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값)."""
+    sp = st.get("spec") or {}; pick = [k for k in ("hbfsim", "hbf_stack", "serveloop") if sp.get(k)]
     ran = export_fields.run_csv(run_info(st))
     def f(have):
         cols, rows = export_fields.for_csv(st, run, have)
@@ -889,7 +892,7 @@ def engine_versions(spec=None):
     """그 스윕이 쓰는 엔진의 커밋 (spec이 없으면 이전 엔진)."""
     sim_repo = engine_select.tools(OLD_TOOLS, spec or {}).sim.parent.parent
     g = lambda d: _sh(["git", "-C", str(d), "rev-parse", "--short", "HEAD"])
-    return {"app": APP_VERSION, "serveloop": g(SERVELOOP), "hbfsim": g(sim_repo)}
+    return {"app": APP_VERSION, "serveloop": (spec or {}).get("serveloop") or g(SERVELOOP), "hbfsim": g(sim_repo)}
 
 
 def experiment_key(spec, axes):
@@ -1009,7 +1012,7 @@ def store_row(r):
             "model": sp.get("model"), "mode": "기본" if sp.get("mode") == "basic" else "개발자",
             "config": sp.get("basic_label") or sp.get("policy"), "request_mode": sp.get("request_mode"),
             "workload": sp.get("workload"), "axes": [(a["param"], len(a["values"])) for a in r.get("axes", [])],
-            **({"engine_label": engine_select.label(sp)} if sp.get("hbfsim") else {}), "engines": r.get("engines"), "name": series_name(r), "sim_cost": sp.get("sim_cost"),
+            **({"engine_label": engine_select.label(sp)} if engine_select.label(sp) else {}), "engines": r.get("engines"), "name": series_name(r), "sim_cost": sp.get("sim_cost"),
             "x_param": (r.get("axes") or [{}])[0].get("param") if len(r.get("axes") or []) == 1 else None}
 
 
@@ -1465,7 +1468,7 @@ class H(BaseHTTPRequestHandler):
                                "model_ids": {m: model_id(m) for m in models}, "moe": {m: is_moe(m) for m in models},
                                "policies": POLICIES, "request_modes": REQUEST_MODES, "device": DEVICE, "app_version": APP_VERSION, "server": SERVER_MODE, "workloads": WORKLOADS, "paper_gpu": PAPER_GPU,
                                "basic_modes": BASIC_MODES, "basic_sweep": list(BASIC_SWEEP), "engine_scenarios": ENGINE_SCENARIOS, "reference_ok": REFERENCE.exists(), "page_counts_ok": COUNT_SIM.exists() and COUNT_REF.exists(), "sim_costs": SIM_COSTS, "kv_margin": KV_MARGIN,
-                               "hbfsim_choices": engine_select.choices(OLD_TOOLS), "base_cfg": str(BASE_CFG), "simulator": str(SIMULATOR), "cpus": os.cpu_count(),
+                               "hbfsim_choices": engine_select.choices(OLD_TOOLS), "serveloop_choices": engine_select.serveloop_choices(SERVELOOP), "base_cfg": str(BASE_CFG), "simulator": str(SIMULATOR), "cpus": os.cpu_count(),
                                "workers": ARGS.workers, "sweeps": sorted(SWEEPS, reverse=True)})
         if u.path == "/api/queue":
             return self._json(queue_view())

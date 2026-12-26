@@ -2,6 +2,7 @@
 
 엔진: GitHub 최신 FlashLabAE/HBFSim `2f76b46`(main, 2026-12-02), FlashLabAE/ServeLoop `7d5d7a4`(main, 2026-10-31). 원본 무수정.
 0.8.15부터 HBFSim `1d0d196`(main, 2026-12-22)도 함께 설치되어 실행할 때 고를 수 있다. 기본은 이전 엔진 `2f76b46`.
+0.8.17부터 ServeLoop 수정판 `7d5d7a4-mod1`도 함께 설치되어 고를 수 있다. 기본은 원본 `7d5d7a4`이고 원본 폴더는 고치지 않는다.
 주의: ServeLoop 최신판의 번들 클라이언트는 HBFSim `332036a` 기준이라 최신 HBFSim과 커밋이 다르다(두 저장소 최신을 함께 쓰는 조합).
 
 ## 설치 (기기마다 한 번)
@@ -56,6 +57,21 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - PDF는 브라우저가 그린 JPEG 한 장을 감싼 래스터 PDF. SVG가 원본 벡터.
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
+
+## 0.8.17: ServeLoop 버전 고르기 (2026-12-27)
+기본 실행과 개발자 모드의 "ServeLoop 버전"에서 고른다. 고르지 않으면 원본이고 결과·기록·실험 키·CSV가 전과 같다.
+
+| 선택 | 버전 | 다시 계산하던 요청이 또 밀려날 때의 재계산 목표 |
+|---|---|---|
+| 원본 (기본) | `7d5d7a4` | 프롬프트 길이 (프롬프트를 넘겨 처리했으면 처리한 위치 + 1) |
+| 수정판 | `7d5d7a4-mod1` | 프롬프트 길이 + 이미 만든 토큰 수 |
+
+- 고친 곳은 `serveloop/engine.py`의 `_preempt()` 한 곳이다. 내용은 `patches/serveloop-recompute-target.patch`에 있고, 고친 자리에 `HBFSweep 7d5d7a4-mod1` 주석이 있다.
+- 차이가 나는 조건: KV를 HBF로 옮기지 않아(HBM이 차면 KV를 버리고 다시 계산) 이미 토큰을 만든 요청이 재계산 도중 또 밀려날 때. 원본은 이때 "decode frontier is inconsistent"로 멈춘다. 그 밖의 실행은 두 버전의 결과가 같다.
+- 이런 조건의 결과에는 같은 요청을 거듭 다시 계산한 시간이 들어 있으므로 HBM 용량만의 효과로 읽지 말 것. 밀려난 횟수는 CSV의 `preemptions`에 있다.
+- 수정판을 고른 스윕에만 기록에 `serveloop`이 남고 CSV에 같은 이름의 열이 생긴다. `serveloop_version`도 `7d5d7a4-mod1`로 적힌다.
+- 수정판은 `engines/ServeLoop-7d5d7a4-mod1`에 따로 둔다. 엔진 단독 모드는 ServeLoop을 거치지 않아 이 선택을 쓰지 않는다.
+- 명령줄: `sweep_cli.py --serveloop 7d5d7a4-mod1`.
 
 ## 0.8.16: 결과 파일에 돌린 기기·걸린 시간·엔진 버전 (2026-12-27)
 결과를 돌릴 때 남긴 저장소 기록에서 읽으므로 전에 돌린 결과도 다시 내보내면 들어간다. 지금 설치된 버전으로 채우지 않으며, 기록에 없으면 빈칸이다. 기존 열·키·값은 그대로다.

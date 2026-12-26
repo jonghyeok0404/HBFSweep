@@ -99,7 +99,7 @@ def normalize(r):
     dev = r.get("device") or "unknown"
     pts, axes = r["points"], r["axes"]
     ok = (isinstance(r["id"], str) and ID.fullmatch(r["id"]) and isinstance(dev, str) and ID.fullmatch(dev) and isinstance(r["spec"], dict)
-          and all(isinstance(r["spec"].get(k), (str, type(None))) for k in ("model", "mode", "basic_label", "policy", "workload", "request_mode", "scenario", "sim_cost", "hbfsim", "hbf_stack"))
+          and all(isinstance(r["spec"].get(k), (str, type(None))) for k in ("model", "mode", "basic_label", "policy", "workload", "request_mode", "scenario", "sim_cost", "hbfsim", "hbf_stack", "serveloop"))
           and (r["spec"].get("share") is None or isinstance(r["spec"]["share"], dict) and all(isinstance(x, str) for x in r["spec"]["share"].values()))
           and isinstance(axes, list) and len(axes) <= 2 and all(isinstance(a, dict) and isinstance(a.get("param"), str) and isinstance(a.get("values"), list)
                                                                and a["values"] and all(map(_num, a["values"])) for a in axes)

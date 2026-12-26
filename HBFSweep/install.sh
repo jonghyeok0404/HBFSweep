@@ -75,6 +75,12 @@ if { [ -d "engines/$NEW/.git" ] || git -c advice.detachedHead=false clone --quie
     && git -C "engines/$NEW-pagecount" apply "$PATCH" && check_moved "$NEW-pagecount" && build_one "$NEW-pagecount" cmake_new_pagecount.log; then NEW_PAGE_OK=yes
   else echo "주의: 새 엔진의 페이지별 횟수 집계용 사본을 만들지 못했습니다 (engines/cmake_new_pagecount.log)"; fi
 else echo "주의: 새 엔진(HBFSim 1d0d196)을 만들지 못했습니다 (engines/cmake_new.log). 이전 엔진은 그대로 됩니다"; fi
+# 0.8.17: ServeLoop 수정판. 원본(engines/ServeLoop)은 그대로 두고 7d5d7a4로 고정한 사본에만 패치를 넣음 (빌드 없음). 실패해도 원본으로는 전과 같이 돌아감
+SLM=ServeLoop-7d5d7a4-mod1; SLM_OK=no; SLPATCH="$PWD/patches/serveloop-recompute-target.patch"
+if { [ -d "engines/$SLM/.git" ] || git -c advice.detachedHead=false clone --quiet --no-hardlinks engines/ServeLoop "engines/$SLM"; } \
+  && git -C "engines/$SLM" fetch --quiet "$PWD/engines/ServeLoop" HEAD && git -C "engines/$SLM" checkout --quiet --force 7d5d7a4b767d131225cd93bb6f8056f4ef67b278 \
+  && git -C "engines/$SLM" clean -fdq && git -C "engines/$SLM" apply "$SLPATCH"; then SLM_OK=yes
+else echo "주의: ServeLoop 수정판을 만들지 못했습니다. 원본 ServeLoop은 그대로 됩니다"; fi
 BUILD_S=$(( $(date +%s) - T0 ))
 [ -x engines/HBFSim/build/hbfsim ] || { echo "빌드 결과 build/hbfsim 이 없습니다"; exit 1; }
 BUILD_DONE=yes
@@ -87,6 +93,8 @@ hbfsim=$(git -C engines/HBFSim rev-parse HEAD)
 serveloop=$(git -C engines/ServeLoop rev-parse HEAD)
 hbfsim_new=$(git -C "engines/$NEW" rev-parse HEAD 2>/dev/null || echo -)
 hbfsim_new_ok=$NEW_OK
+serveloop_mod_ok=$SLM_OK
+serveloop_mod_patch=$(shasum -a 256 "$SLPATCH" | cut -c1-16)
 page_count_engine=$PAGE_OK
 page_count_engine_new=$NEW_PAGE_OK
 page_count_patch=$(shasum -a 256 "$PATCH" | cut -c1-16)
