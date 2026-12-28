@@ -45,9 +45,12 @@ button:disabled,button.sec:disabled{background:#eceff4;border-color:#cfd5df;colo
 #cards{display:none;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px}
 #cards div{border:1px solid var(--line);border-radius:4px;padding:8px 10px}#cards b{display:block;font-size:18px;font-weight:600}#cards span{font-size:12px;color:var(--sub)}
 .gwrap{position:relative}.gclose{position:absolute;top:0;right:0;width:22px;height:22px;display:none;align-items:center;justify-content:center;padding:0;border:1px solid var(--line);border-radius:4px;background:#fff;color:#555;font-size:16px;line-height:1;cursor:pointer;z-index:2}.gwrap:hover .gclose,.gclose:focus-visible{display:flex}.gclose:hover{background:#f3f3f3;color:#000}
-#upb{margin-left:auto;padding:4px 12px;font-size:12.5px}#upb.new{background:var(--run);border-color:var(--run);color:#fff}
+#upb{padding:4px 12px;font-size:12.5px}#upb.new{background:var(--run);border-color:var(--run);color:#fff}
 .shf{display:block;width:100%;text-align:left;margin-top:4px;padding:7px 10px;background:#fff;color:var(--ink);border:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}.shf:not(:disabled):hover{background:var(--soft);border-color:var(--ctl)}.shf.on{background:var(--soft);border-color:var(--acc);font-weight:600}.shf small{display:block;color:var(--sub);font-weight:400}.shcode{font:700 24px ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;color:var(--ink);margin:6px 0;user-select:all}
 .tbl tr.off td{color:#8a93a3}
+#hdrR{margin-left:auto;display:flex;flex:none;gap:16px;align-items:baseline}#where{display:flex;align-items:baseline}#where[hidden]{display:none}#where button{padding:4px 11px;font-size:12.5px;white-space:nowrap;background:#fff;color:var(--ink);border-color:var(--ctl)}#where button:hover{background:var(--soft)}#where button.on{background:var(--soft);color:var(--acc);border-color:var(--acc);font-weight:600;position:relative}
+#wPc{border-radius:4px 0 0 4px}#wSv{border-radius:0 4px 4px 0;margin-left:-1px}#wHere{font-size:12.5px;font-weight:600;color:var(--acc);white-space:nowrap}
+#spanel{position:absolute;right:20px;top:52px;z-index:8;width:min(440px,calc(100vw - 40px));background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:13px}#spanel h2{margin:0 0 6px}#spanel p{margin:6px 0}#spanel ul{margin:6px 0 0;padding-left:18px;color:var(--sub);font-size:12.5px}#spanel .btns{display:flex;gap:8px;margin-top:10px}#spanel b{overflow-wrap:anywhere}
 #upanel{position:absolute;right:20px;top:52px;z-index:8;width:min(440px,calc(100vw - 40px));max-height:75vh;overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:13px}
 #upanel h2{margin:0 0 6px}#upanel ul{margin:2px 0 8px;padding-left:18px}#upanel pre{background:#f1f4f9;padding:8px;border-radius:4px;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto}#upanel code{background:#f1f4f9;padding:1px 4px;border-radius:3px}
 .qi{display:flex;gap:6px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}.qi>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.qi small{display:block;color:var(--sub)}
@@ -62,12 +65,13 @@ details.more{margin-top:8px}details.more summary{cursor:pointer;font-size:12.5px
 #conn{display:none;padding:9px 20px;background:var(--bad);color:#fff;font-weight:600;font-size:13px}
 main>div:first-child section{scroll-padding-bottom:110px}
 @media(max-height:560px){.runbar{position:static;box-shadow:none}}
-@media(max-width:1180px){.rhead{flex-wrap:wrap}.tools{flex-wrap:wrap}}
+@media(max-width:1180px){header{flex-wrap:wrap;gap:8px 16px}.rhead{flex-wrap:wrap}.tools{flex-wrap:wrap}}
 @media(max-width:900px){header{flex-wrap:wrap;gap:8px 12px}main{grid-template-columns:minmax(0,1fr);padding:10px}.tabs{overflow-x:auto}#xpanel{width:min(400px,86vw)!important}}
 </style></head><body>
-<header><h1>FlashLab HBFSim</h1><nav class="tabs"><button class="tab on" data-m="basic">기본 실행</button><button class="tab" data-m="dev">개발자 모드 · 스윕</button><button class="tab" data-m="store">결과 저장소</button></nav><small id="hdr"></small><small id="cpul" hidden></small><button id="upb" class="sec" aria-expanded="false" aria-controls="upanel">업데이트</button></header>
+<header><h1>FlashLab HBFSim</h1><nav class="tabs"><button class="tab on" data-m="basic">기본 실행</button><button class="tab" data-m="dev">개발자 모드 · 스윕</button><button class="tab" data-m="store">결과 저장소</button></nav><small id="hdr"></small><small id="cpul" hidden></small><div id="hdrR"><div id="where" role="group" aria-label="계산할 곳" hidden><button id="wPc" class="on" aria-pressed="true">내 PC</button><button id="wSv" aria-expanded="false" aria-controls="spanel" title="연구실 서버의 HBFSweep 화면을 새 탭으로 엽니다">연구실 서버</button><span id="wHere" hidden>연구실 서버 화면</span></div><button id="upb" class="sec" aria-expanded="false" aria-controls="upanel">업데이트</button></div></header>
 <div id="conn" role="alert">앱과 연결이 끊겼습니다. HBFSweep 실행 창이 켜져 있는지 확인하세요. 다시 연결되면 이 안내는 사라집니다.</div>
 <div id="upanel" hidden></div>
+<div id="spanel" hidden></div>
 <main>
 <div>
 <section id="basicPane">
@@ -211,7 +215,7 @@ async function init(){
  Object.entries(META.request_modes).forEach(([k,l])=>$('rqmode').add(new Option(l,k)));
  Object.entries(META.engine_scenarios||{}).forEach(([k,l])=>{$('dscen').add(new Option(l,k));$('bscen').add(new Option(l,k));});
  $('rqmode').onchange=()=>{const m=$('rqmode').value;$('paperReq').style.display=m!=='simple'?'':'none';$('snapReq').style.display=m==='snapshot'?'':'none';$('fullReq').style.display=m==='full'?'':'none';$('simpleReq').style.display=m==='simple'?'':'none';$('costRow').style.display=m==='simple'?'none':'';$('engReq').style.display=m==='engine'?'':'none';$('policy').disabled=m==='engine';$('kvcold').disabled=m==='engine';if(m!=='simple'){costFill($('dcost'),m);dcostApply();}};
- $('hdr').textContent=`기기 ${META.device} · v${META.app_version} · CPU ${META.cpus}`;cpuLoad();
+ $('hdr').textContent=`기기 ${META.device} · v${META.app_version} · CPU ${META.cpus}`;cpuLoad();svrInit();
  $('stExport').onclick=()=>location.href='/api/store/export?device='+encodeURIComponent(META.device);
  $('stExportAll').onclick=()=>location.href='/api/store/export';
  $('stImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=await (await fetch('/api/store/import',{method:'POST',headers:{'X-HBFSweep':'1'},body:await f.text()})).json();$('stMsg').textContent=j.error||`가져옴 ${j.added}개, 건너뜀 ${j.skipped}개 (이미 있거나 형식 다름)`;loadStore();}catch(err){$('stMsg').textContent='가져오기 실패: '+err;}e.target.value='';};
@@ -448,6 +452,34 @@ function upRender(v){
  if($('upchk'))$('upchk').onclick=()=>upPost('/api/update/check',{});if($('uplogin'))$('uplogin').onclick=()=>upPost('/api/update/check',{interactive:true});
  if($('upgo'))$('upgo').onclick=async()=>{$('upgo').disabled=true;if(await upPost('/api/update/apply',{}))UPGO=v.latest;};
  if(v.apply_error||v.restart_needed)UPGO=null;}
+// ---- 0.8.18: 연구실 서버 화면 열기. 주소는 이 브라우저에만 저장하고, 로그인은 서버 화면에서 함 ----
+const SVKEY='hbfsweep_server';
+function svrUrl(t){t=String(t||'').trim();if(!t)throw Error('서버 주소를 넣으세요');
+ if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t))t='https://'+t;
+ let u;try{u=new URL(t);if(!/^([a-z0-9._-]+|\[[0-9a-f:.]+\])$/i.test(u.hostname)&&u.protocol==='https:')throw 0;}catch(e){throw Error('주소 형식이 아닙니다. 예: https://서버주소:8443');}
+ if(u.protocol!=='https:')throw Error('https:// 주소만 쓸 수 있습니다 (비밀번호가 암호화되지 않은 채 전송되는 것을 막기 위함)');
+ if(u.username||u.password)throw Error('주소에 아이디나 비밀번호를 넣지 마세요. 서버 화면에서 묻습니다');
+ return u.origin+'/';}
+function svrSaved(){try{return svrUrl(localStorage.getItem(SVKEY));}catch(e){return '';}}
+function svrShow(on){$('spanel').hidden=!on;if(on)$('spanel').style.top=document.querySelector('header').offsetHeight-2+'px';$('wSv').setAttribute('aria-expanded',on);if(on){$('upanel').hidden=true;$('upb').setAttribute('aria-expanded',false);}}
+const svrOpen=u=>window.open(u,'_blank','noopener,noreferrer');
+function svrInit(){$('where').hidden=false;
+ if(META.server){$('wPc').hidden=$('wSv').hidden=true;$('wHere').hidden=false;return;}
+ $('wPc').onclick=()=>svrShow(false);
+ $('wSv').onclick=()=>{if(!$('spanel').hidden)return svrShow(false);const u=svrSaved();if(u){svrOpen(u);svrDone(u);}else svrForm('');};
+ $('upb').addEventListener('click',()=>svrShow(false));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')svrShow(false);});}
+function svrForm(v){
+ $('spanel').innerHTML=`<h2>연구실 서버</h2><p>서버의 HBFSweep 화면을 새 탭으로 엽니다. 계산은 서버에서 돌고, 이 PC의 앱은 그대로 있습니다.</p><form id="svF" novalidate><label for="svA">서버 주소 (처음 한 번만)</label><input id="svA" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://서버주소:8443" aria-describedby="svE"><div class="msg" id="svE" role="alert"></div><div class="btns"><button>저장하고 열기</button><button type="button" class="sec" id="svX">닫기</button></div></form>`;
+ $('svA').value=v;$('svA').oninput=()=>{$('svE').textContent='';};$('svX').onclick=()=>svrShow(false);
+ $('svF').onsubmit=e=>{e.preventDefault();let u;try{u=svrUrl($('svA').value);}catch(x){$('svE').textContent=x.message;$('svA').focus();return;}
+  try{localStorage.setItem(SVKEY,u);}catch(x){}
+  svrOpen(u);svrDone(u);};
+ svrShow(true);$('svA').focus();}
+function svrDone(u){
+ $('spanel').innerHTML=`<h2>연구실 서버</h2><p>새 탭으로 열었습니다: <b>${esc(u)}</b></p><ul><li>인증서 경고가 처음 한 번 나옵니다. 안내받은 지문과 같을 때만 계속하세요.</li><li>아이디와 비밀번호는 서버 화면에서 넣습니다.</li><li>안 열리면 교내망인지, 서버 웹 접속이 켜져 있는지 확인하세요.</li><li>결과는 서버 화면에서 "브라우저로 받기"로 받습니다.</li></ul><div class="btns"><button id="svO">다시 열기</button><button class="sec" id="svC">주소 바꾸기</button><button class="sec" id="svD">주소 지우기</button></div>`;
+ $('svO').onclick=()=>svrOpen(u);$('svC').onclick=()=>svrForm(u);
+ $('svD').onclick=()=>{try{localStorage.removeItem(SVKEY);}catch(e){}svrShow(false);};svrShow(true);}
 let STORE=[];const XSEL=new Map();
 async function loadStore(){const j=await (await fetch('/api/store')).json();STORE=j.records;recsSeen(STORE);
  const m=j.machine;$('stInfo').textContent=`이 기기: ${m.device} (${m.cpu}, CPU ${m.cpus}개, 메모리 ${m.memory_gb} GB, ${m.os}) · 기록 ${STORE.length}개`;
