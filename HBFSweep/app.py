@@ -8,6 +8,7 @@ import argparse, runtimes, plot, engine_mode, export, counts, jobqueue, updater,
 import export_fields  # noqa: E402
 import cpu_load  # noqa: E402  (화면의 CPU 부하율)
 import run_progress  # noqa: E402  (0.8.8)
+import engine_dates  # noqa: E402  (0.8.19: FlashLab 업데이트 날짜)
 import engine_select  # noqa: E402  (0.8.15: 엔진 고르기)
 import shared, share_save  # noqa: E402  (0.8.11: 공유 저장소 보기, 0.8.12: 저장)
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +30,7 @@ OLD_TOOLS = engine_select.Tools(SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF, REF_
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.18"
+APP_VERSION = "0.8.19"
 SERVER_MODE = os.environ.get("HBFSWEEP_SERVER", "").strip() == "1"     # 0.8.13: 여럿이 함께 쓰는 서버용. 기본 꺼짐 (개인 설치본은 전과 같음)
 ADMIN_ONLY = {"/api/update/apply": "업데이트는", "/api/shared/repo": "공유 저장소 주소는", "/api/shared/save/mode": "저장 방식은", "/api/shared/login": "GitHub 로그인은"}
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
@@ -1012,7 +1013,7 @@ def store_row(r):
             "model": sp.get("model"), "mode": "기본" if sp.get("mode") == "basic" else "개발자",
             "config": sp.get("basic_label") or sp.get("policy"), "request_mode": sp.get("request_mode"),
             "workload": sp.get("workload"), "axes": [(a["param"], len(a["values"])) for a in r.get("axes", [])],
-            **({"engine_label": engine_select.label(sp)} if engine_select.label(sp) else {}), "engines": r.get("engines"), "name": series_name(r), "sim_cost": sp.get("sim_cost"),
+            **({"engine_label": engine_select.label(sp, engine_dates.dated)} if engine_select.label(sp) else {}), "engines": r.get("engines"), "name": series_name(r), "sim_cost": sp.get("sim_cost"),
             "x_param": (r.get("axes") or [{}])[0].get("param") if len(r.get("axes") or []) == 1 else None}
 
 
@@ -1468,7 +1469,7 @@ class H(BaseHTTPRequestHandler):
                                "model_ids": {m: model_id(m) for m in models}, "moe": {m: is_moe(m) for m in models},
                                "policies": POLICIES, "request_modes": REQUEST_MODES, "device": DEVICE, "app_version": APP_VERSION, "server": SERVER_MODE, "workloads": WORKLOADS, "paper_gpu": PAPER_GPU,
                                "basic_modes": BASIC_MODES, "basic_sweep": list(BASIC_SWEEP), "engine_scenarios": ENGINE_SCENARIOS, "reference_ok": REFERENCE.exists(), "page_counts_ok": COUNT_SIM.exists() and COUNT_REF.exists(), "sim_costs": SIM_COSTS, "kv_margin": KV_MARGIN,
-                               "hbfsim_choices": engine_select.choices(OLD_TOOLS), "serveloop_choices": engine_select.serveloop_choices(SERVELOOP), "base_cfg": str(BASE_CFG), "simulator": str(SIMULATOR), "cpus": os.cpu_count(),
+                               "hbfsim_choices": engine_select.choices(OLD_TOOLS), "serveloop_choices": engine_select.serveloop_choices(SERVELOOP), "engine_dates": engine_dates.DATES, "base_cfg": str(BASE_CFG), "simulator": str(SIMULATOR), "cpus": os.cpu_count(),
                                "workers": ARGS.workers, "sweeps": sorted(SWEEPS, reverse=True)})
         if u.path == "/api/queue":
             return self._json(queue_view())

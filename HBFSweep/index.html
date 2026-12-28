@@ -298,6 +298,8 @@ const simC=v=>META.hbfsim_choices.find(c=>c.id===v)||META.hbfsim_choices[0];
 const simOf=sp=>sp&&sp.hbfsim?sp.hbfsim+':'+sp.hbf_stack:'';
 const simKeys=i=>{const v=$(i).value;if(!v)return {};const [hbfsim,hbf_stack]=v.split(':');return {hbfsim,hbf_stack};};
 const simDef=(v,k)=>simC(v).defaults[k]??META.params[k].default;
+// 0.8.19: 엔진 버전 옆에 FlashLab이 그 커밋을 올린 날짜 (engine_dates.py)
+const verDate=v=>{if(!v)return '–';const d=META.engine_dates[v.slice(0,7)];return `${v} (${d?(v.includes('-')?'원본 ':'')+d:'날짜 모름'})`;};
 const simText=sp=>sp&&sp.hbfsim?` · HBF 스택 ${sp.hbf_stack==='1024'?'1,024':sp.hbf_stack} 뱅크`:'';
 function simNote(i){const v=$(i).value;$(i+'Note').textContent=!v?'지금까지의 결과와 같은 엔진입니다.':v.endsWith(':1024')?'새 엔진이 싣고 나온 기본 스택입니다. 뱅크가 4배이고 열저항이 낮아 이전 결과와 숫자가 달라집니다.':'엔진만 새 버전이고 스택은 이전과 같아, 이전 엔진과 견줄 때 씁니다.';}
 function simInit(){['bsim','dsim'].forEach(i=>{META.hbfsim_choices.forEach(c=>{const o=new Option(c.label+(c.ok?'':' (설치 안 됨: 설치를 다시 실행)'),c.id);o.disabled=!c.ok;$(i).add(o);});let was='';
@@ -566,7 +568,7 @@ const recState=(r,dev)=>({id:r.id,axes:r.axes,spec:r.spec,points:r.points,starte
 async function loadRecord(dev,id,re){clearTimeout(recTimer);if(!re){clearInterval(timer);XSUB_EDIT=false;}const r=await (await fetch(`/api/store/record?device=${encodeURIComponent(dev)}&id=${encodeURIComponent(id)}`)).json();if(r.error)return;
  CUR=recState(r,dev);if(!re)SEL=null;
  if(!r.final&&!r.stopped)recTimer=setTimeout(()=>{if(CUR&&CUR.id===id&&CUR.device===dev&&String(CUR.dir).startsWith('저장소'))loadRecord(dev,id,1);},3000);
- $('pstat').textContent=`${devName(dev)} · ${r.id} · ${r.machine.cpu||'CPU 정보 없음'} · 병렬 ${r.workers??'–'} · 총 ${hms(r.wall_s)} · 엔진 ServeLoop ${r.engines.serveloop||'–'} / HBFSim ${r.engines.hbfsim||'–'}${simText(r.spec)} / 앱 ${r.engines.app||'–'}`;
+ $('pstat').textContent=`${devName(dev)} · ${r.id} · ${r.machine.cpu||'CPU 정보 없음'} · 병렬 ${r.workers??'–'} · 총 ${hms(r.wall_s)} · 엔진 ServeLoop ${verDate(r.engines.serveloop)} / HBFSim ${verDate(r.engines.hbfsim)}${simText(r.spec)} / 앱 ${r.engines.app||'–'}`;
  $('title').textContent=`${dev[0]==='@'?'공유 저장소 기록':'저장소 기록'}: ${(r.spec.model||'').replace('.json','')} · ${r.spec.basic_label||r.spec.policy||''}`;$('csv').disabled=false;if(!re){xSubAuto();LIVE=null;document.title='HBFSim 스윕';$('past').value=dev===META.device&&[...$('past').options].some(o=>o.value===id)?id:'';}progShow(r.points);$('fillb').hidden=false;markStore();rShow(r);draw();table();}
 async function stop(){if(!CUR)return;const o=((CUR.spec||{}).share||{}).owner;if(srvAsk('이 스윕을 중단할까요?',$('title').textContent.replace('결과: ','')+(o?' · '+o:'')))await post('/api/cancel',{id:CUR.id,confirm:true});}
 function load(id){clearInterval(timer);clearTimeout(recTimer);SEL=null;XSUB_EDIT=false;poll(id).then(xSubAuto);timer=setInterval(()=>poll(id),2000);}

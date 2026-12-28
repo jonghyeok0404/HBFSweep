@@ -14,6 +14,8 @@ spec["serveloop"]이 없으면 원본 ServeLoop(engines/ServeLoop)이다. 고른
 from collections import namedtuple
 from pathlib import Path
 
+from engine_dates import date
+
 OLD, NEW = "2f76b46", "1d0d196"
 STACKS = {"1024": "1,024 뱅크, 열저항 0.9 °C/W", "256": "256 뱅크, 열저항 2.0 °C/W"}
 SLICES = 4            # 1,024 뱅크: die 하나가 16뱅크씩 채널 4개에 붙음 (die 16개 × 뱅크 64개)
@@ -71,8 +73,8 @@ def serveloop_ok(folder):
 
 def serveloop_choices(old):
     """화면의 ServeLoop 선택지."""
-    return [{"id": "", "label": f"원본 (ServeLoop {SL_OLD})", "ok": True},
-            {"id": SL_MOD, "label": f"수정판 (ServeLoop {SL_MOD}) · 재계산 목표에 이미 만든 토큰 포함", "ok": serveloop_ok(serveloop(old, {"serveloop": SL_MOD}))}]
+    return [{"id": "", "label": f"원본 (ServeLoop {SL_OLD}, {date(SL_OLD)})", "ok": True},
+            {"id": SL_MOD, "label": f"수정판 (ServeLoop {SL_MOD}, 원본 {date(SL_MOD)}) · 재계산 목표에 이미 만든 토큰 포함", "ok": serveloop_ok(serveloop(old, {"serveloop": SL_MOD}))}]
 
 
 def overlay(stack, hbf_stacks):
@@ -88,15 +90,15 @@ def defaults(stack):
     return {"hbf_thermal_r": R_NEW, "hbm_thermal_r": R_NEW} if stack == "1024" else {}
 
 
-def label(spec):
-    """기록 이름에 붙일 말. 이전 엔진과 원본 ServeLoop이면 빈 글자(이름이 전과 같음)."""
-    out = [f"HBFSim {spec['hbfsim']} · {'1,024' if spec.get('hbf_stack') == '1024' else spec.get('hbf_stack')}뱅크"] if spec.get("hbfsim") else []
-    return " · ".join(out + ([f"ServeLoop {spec['serveloop']}"] if spec.get("serveloop") else []))
+def label(spec, ver=str):
+    """기록 이름에 붙일 말. 이전 엔진과 원본 ServeLoop이면 빈 글자(이름이 전과 같음). ver=dated면 버전에 FlashLab 날짜를 붙임."""
+    out = [f"HBFSim {ver(spec['hbfsim'])} · {'1,024' if spec.get('hbf_stack') == '1024' else spec.get('hbf_stack')}뱅크"] if spec.get("hbfsim") else []
+    return " · ".join(out + ([f"ServeLoop {ver(spec['serveloop'])}"] if spec.get("serveloop") else []))
 
 
 def choices(old):
     """화면의 선택지. ok = 그 엔진이 설치돼 있는지."""
     new = tools(old, {"hbfsim": NEW}); ok = new.sim.exists() and new.ref.exists()
-    out = [{"id": "", "label": f"이전 엔진 (HBFSim {OLD}) · {STACKS['256']}", "ok": True, "defaults": {}}]
-    return out + [{"id": f"{NEW}:{s}", "label": f"새 엔진 (HBFSim {NEW}) · {'새 기본 스택' if s == '1024' else '이전 스택'} {t}", "ok": ok, "defaults": defaults(s)}
+    out = [{"id": "", "label": f"이전 엔진 {OLD} ({date(OLD)}) · {STACKS['256']}", "ok": True, "defaults": {}}]
+    return out + [{"id": f"{NEW}:{s}", "label": f"새 엔진 {NEW} ({date(NEW)}) · {'새 기본 스택' if s == '1024' else '이전 스택'} {t}", "ok": ok, "defaults": defaults(s)}
                   for s, t in STACKS.items()]

@@ -58,6 +58,20 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
 
+## 0.8.19: 엔진 버전에 FlashLab 업데이트 날짜 (2026-12-28)
+버전 옆에 FlashLab이 그 커밋을 올린 날짜(커밋에 적힌 시간대 기준)를 붙인다. 계산과 버전 값은 그대로다.
+
+| 엔진 | 버전 | FlashLab 날짜 |
+|---|---|---|
+| HBFSim (이전 엔진) | `2f76b46` | 2026-12-02 |
+| HBFSim (새 엔진) | `1d0d196` | 2026-12-22 |
+| ServeLoop (원본, 수정판의 바탕) | `7d5d7a4` | 2026-10-31 |
+
+- 화면: 엔진과 ServeLoop을 고르는 칸, 결과 저장소 표, 저장소 기록을 열었을 때의 상태 줄.
+- CSV: 맨 끝에 `hbfsim_date`, `serveloop_date`. JSON·`manifest.json`·`run_info.json`은 `engines` 안에 같은 이름. Origin 텍스트 설명 칸과 공유 저장소 README는 버전 옆.
+- 저장된 버전에서 날짜를 찾으므로 전에 돌린 결과에도 나온다. 표에 없는 커밋이면 화면은 "날짜 모름", 파일은 빈칸(JSON은 null).
+- 새 엔진을 추가할 때는 `engine_dates.py`에 한 줄을 넣는다.
+
 ## 0.8.18: 연구실 서버 화면 열기 (2026-12-28)
 화면 오른쪽 위의 "내 PC / 연구실 서버". 기본은 내 PC이고, 누르지 않으면 전과 같다.
 - "연구실 서버"를 처음 누르면 서버 주소를 묻는다 (`https://서버주소:8443` 꼴). 저장한 뒤에는 누르면 서버의 HBFSweep 화면이 새 탭으로 열린다. 주소는 같은 단추에서 바꾸거나 지운다.
