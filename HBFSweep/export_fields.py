@@ -8,6 +8,8 @@
 import json, threading
 from pathlib import Path
 
+from engine_dates import date, dated
+
 CELL_MAX = 32767
 
 # system.cfg 키 (내보내는 이름은 -를 _로)
@@ -42,22 +44,25 @@ RAW = (*(k.replace("-", "_") for k in CFG), *("summary_requests" if k == "reques
 
 # ---- 돌린 기기·걸린 시간·버전 (스윕마다 하나). st = 결과 저장소 기록 ----
 def run_fields(st):
-    """기록과 같은 이름으로. 컴퓨터의 네트워크 이름(hostname)은 뺌. 기록에 없는 값은 None."""
+    """기록과 같은 이름으로. 컴퓨터의 네트워크 이름(hostname)은 뺌. 기록에 없는 값은 None. *_date는 FlashLab이 그 커밋을 올린 날짜 (engine_dates)."""
     m, e = st.get("machine") or {}, st.get("engines") or {}
     return {"device": st.get("device"), "machine": {k: m.get(k) for k in ("cpu", "cpus", "memory_gb", "os")},
-            "wall_s": st.get("wall_s"), "workers": st.get("workers"), "engines": {k: e.get(k) for k in ("app", "hbfsim", "serveloop")}}
+            "wall_s": st.get("wall_s"), "workers": st.get("workers"), "engines": {**{k: e.get(k) for k in ("app", "hbfsim", "serveloop")}, **{f"{k}_date": date(e.get(k)) for k in ("hbfsim", "serveloop")}}}
 
 
 def run_csv(r):
     """CSV 열 → 값. 새 엔진을 고른 스윕의 hbfsim 열과 겹치지 않게 _version을 붙임."""
-    return {"device": r["device"], "cpu": r["machine"]["cpu"], "sweep_wall_s": r["wall_s"], **{f"{k}_version": v for k, v in r["engines"].items()}}
+    e = r["engines"]
+    return {"device": r["device"], "cpu": r["machine"]["cpu"], "sweep_wall_s": r["wall_s"], **{f"{k}_version": e[k] for k in ("app", "hbfsim", "serveloop")},
+            **{k: e[k] for k in ("hbfsim_date", "serveloop_date")}}
 
 
 def run_note(r):
     """한 줄 설명 (기기 이름은 따로 적으므로 뺌)."""
     e = r["engines"]
     return " · ".join(x for x in (r["machine"]["cpu"], f"걸린 시간 {r['wall_s']:g} s" if r["wall_s"] is not None else None,
-                                  *(f"{n} {e[k]}" for n, k in (("앱", "app"), ("HBFSim", "hbfsim"), ("ServeLoop", "serveloop")) if e[k])) if x)
+                                  f"앱 {e['app']}" if e["app"] else None,
+                                  *(f"{n} {dated(e[k])}" for n, k in (("HBFSim", "hbfsim"), ("ServeLoop", "serveloop")) if e[k])) if x)
 
 
 def get(d, *path):

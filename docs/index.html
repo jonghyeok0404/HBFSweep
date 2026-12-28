@@ -55,8 +55,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 <div>
 <h1>HBFSweep</h1>
 <p class="lead">HBM과 HBF를 몇 개씩 쓸지, 읽기와 쓰기 속도가 얼마일지 바꿔 가며 LLM 추론 성능을 비교하는 시뮬레이션 앱입니다.</p>
-<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.18.zip">HBFSweep 0.8.18 받기</a>
-<div class="meta">2026-12-28 · ZIP 182 KB · Windows 10/11, Mac · 계정 필요 없음</div>
+<a class="dl" href="download/HBFSweep.zip" download="HBFSweep_0.8.19.zip">HBFSweep 0.8.19 받기</a>
+<div class="meta">2026-12-28 · ZIP 184 KB · Windows 10/11, Mac · 계정 필요 없음</div>
 </div>
 <div class="pkg">
 <svg viewBox="0 0 420 230" role="img" aria-label="GPU 양쪽에 메모리 스택 8개를 놓은 구성도"><rect x="1" y="1" width="418" height="228" rx="8" fill="none" stroke="var(--line)" stroke-width="2"/><rect x="130" y="22" width="160" height="186" rx="4" fill="var(--die)"/><text x="210" y="121" text-anchor="middle" fill="#fff" font-size="19" font-weight="650">GPU</text><g id="stacks"></g></svg>
@@ -97,6 +97,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 56px;font-size:14px;color
 
 <section id="changes">
 <h2>바뀐 점</h2>
+<div class="rel"><div><b>0.8.19</b><time datetime="2026-12-28">2026-12-28</time></div><ul><li>엔진 버전 옆에 FlashLab이 그 버전을 올린 날짜를 적습니다. 예: HBFSim 1d0d196 (2026-12-22). 엔진과 ServeLoop을 고르는 칸, 결과 저장소, 내보내는 파일에 나옵니다. CSV는 맨 끝에 hbfsim_date와 serveloop_date 열이 생깁니다. ServeLoop 수정판에는 바탕이 된 원본의 날짜를 적습니다. 전에 돌린 결과에도 나오고, 결과값과 기존 열은 그대로입니다.</li></ul></div>
 <div class="rel"><div><b>0.8.18</b><time datetime="2026-12-28">2026-12-28</time></div><ul><li>연구실 서버 화면 열기: 화면 오른쪽 위에 &quot;내 PC / 연구실 서버&quot; 버튼을 추가했습니다. 서버 주소를 처음 한 번 넣으면 그다음부터는 &quot;연구실 서버&quot;를 누를 때 서버의 HBFSweep 화면이 새 탭으로 열리고, 로그인은 그 화면에서 합니다. 주소는 이 브라우저에만 저장됩니다. 누르지 않으면 전과 같습니다.</li></ul></div>
 <div class="rel"><div><b>0.8.17</b><time datetime="2026-12-27">2026-12-27</time></div><ul><li>ServeLoop 버전 고르기: 원본(7d5d7a4, 기본값)과 수정판(7d5d7a4-mod1) 중에서 고를 수 있습니다. 수정판은 KV를 버리고 다시 계산하던 요청이 또 밀려날 때 재계산 목표에 이미 만든 토큰을 포함합니다. HBM이 작고 KV를 HBF로 옮기지 않는 전체 구동이 &quot;decode frontier is inconsistent&quot;로 멈추던 조건을 끝까지 돌릴 수 있습니다. 고르지 않으면 결과는 전과 같고, 수정판으로 돌린 결과에는 그 버전이 기록됩니다.</li></ul></div>
 <div class="rel"><div><b>0.8.16</b><time datetime="2026-12-27">2026-12-27</time></div><ul><li>결과 파일에 돌린 기기, 걸린 시간, 앱·엔진 버전을 적습니다. CSV는 맨 끝 열, JSON과 Origin 텍스트는 파일 안, 그래프와 RAW는 함께 저장되는 manifest.json이나 run_info.json에 들어갑니다. 전에 돌린 결과도 다시 내보내면 들어가고, 기존 열과 결과값은 그대로입니다.</li></ul></div>

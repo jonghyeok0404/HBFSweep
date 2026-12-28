@@ -11,6 +11,7 @@ import json, os, random, threading, time
 
 import shared
 from export import safe_part
+from engine_dates import dated
 from export_fields import run_fields
 from updater import UpdateError, run_git
 
@@ -214,7 +215,7 @@ def build(rec, raw_bytes, csv, fields, it, raw):
     c = rec.get("counts") or {}; ax = " × ".join(f"{a['param']} {a['values'][0]:g}~{a['values'][-1]:g} ({len(a['values'])}점)" for a in rec.get("axes") or []) or "단일 실행"
     t = lambda s: time.strftime("%Y-%m-%d %H:%M %z", time.localtime(s)) if s else "-"
     lines = [f"# {sid}", "", f"- 돌린 사람: {it['owner']}", f"- 기기: {rec.get('device')} ({m.get('cpu') or 'CPU 정보 없음'}, 병렬 {rec.get('workers')})",
-             f"- 버전: 앱 {e.get('app')}, HBFSim {e.get('hbfsim')}, ServeLoop {e.get('serveloop')}",
+             f"- 버전: 앱 {e.get('app')}, HBFSim {dated(e.get('hbfsim'))}, ServeLoop {dated(e.get('serveloop'))}",
              f"- 모델·구성: {sp.get('model')} · {sp.get('basic_label') or sp.get('policy')} · {sp.get('request_mode')}", f"- 스윕: {ax}",
              f"- 점: 완료 {c.get('done', 0)}, 실패 {c.get('failed', 0) + c.get('invalid', 0)}, 중단 {c.get('cancelled', 0)}", f"- 시작 {t(rec.get('started'))}, 끝 {t(rec.get('finished'))}, 걸린 시간 {rec['wall_s']:g} s" if rec.get("wall_s") is not None else f"- 시작 {t(rec.get('started'))}, 끝 {t(rec.get('finished'))}",
              f"- RAW: {rec.get('device')}의 {raw[0]} (파일 {raw[1]}개, {raw[2] / 1e6:.1f} MB). 이 저장소에는 올리지 않음" if raw else "- RAW: 저장한 컴퓨터에 없음",
