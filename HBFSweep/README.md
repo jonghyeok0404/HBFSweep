@@ -58,6 +58,34 @@ store/<기기이름>/<스윕id>.json. 앱의 "결과 저장소" 탭에서 내보
 - 저장소 기록(다른 기기에서 가져온 것 포함)도 그래프·CSV 내보내기 가능. "그래프 합치기"에도 "폴더에 저장".
 - API: `GET/POST /api/export/settings`, `POST /api/export`, `GET /api/plot_grid.svg?id=&device=&metrics=a,b&cols=2`, `POST /api/pdf`.
 
+## 0.8.20: HBF 평균 대역폭, 전체 구동의 전력·에너지 수정 (2026-12-29)
+### 내보내기에 HBF 평균 대역폭과 상한
+CSV 맨 끝 열과 JSON의 `analysis`에 들어간다. 모두 스택 하나, 사용자 데이터 기준, 1 GB = 10⁹ B. 계산은 `hbf_bandwidth.py`.
+
+| 열 | 뜻 |
+|---|---|
+| `hbf_read_bw_gbs_per_stack` | 읽기 평균 = `hbf_bw_page_reads` × 페이지 크기 ÷ `duration_s` ÷ HBF 스택 수 |
+| `hbf_bw_page_reads` | 계산에 쓴 HBF 페이지 읽기 수. 보통은 `hbf_page_reads`, 일부 반복만 정밀 계산한 전체 구동은 건너뛴 반복의 추정값을 더한 것 |
+| `hbf_bw_limit_nand_gbs` | NAND 상한 = Plane 수 × 페이지 크기 ÷ tR |
+| `hbf_bw_limit_link_gbs` | 링크 상한 = 채널, ECC, TSV, 외부 인터페이스 중 가장 낮은 것 (OOB와 명령이 차지하는 몫은 뺌) |
+| `hbf_bw_limit_thermal_gbs` | 발열 상한 = ((스로틀 온도 − 주변 온도) ÷ 열저항 − 정적 전력) ÷ 읽기 에너지. 온도 계산을 끄면 빈칸 |
+| `hbf_bw_limit_gbs`, `hbf_bw_limit_by` | 셋 중 가장 낮은 상한과 그 이름 (`nand`, `link`, `thermal`) |
+| `hbf_bw_util_pct` | 평균 ÷ 가장 낮은 상한 × 100 |
+
+- 평균이다. GPU만 계산하는 시간도 들어 있어 순간 최대 대역폭은 이보다 높다.
+- 상한의 식은 HBFSim `1d0d196`의 `src/host/hbf_bandwidth_limits.cpp`와 같다. 이전 엔진의 결과에도 같은 식을 쓴다.
+- 발열 상한은 읽기만 계속할 때의 값이다. 쓰기가 섞이면 실제 상한은 더 낮고, 뜨거워지기 전에 끝나는 짧은 실행은 100 %를 넘을 수 있다.
+- HBF를 쓰지 않은 점은 빈칸. 원본 파일이 없는 기록(다른 기기에서 가져온 것 등)은 상한과 사용률이 빈칸이고, 0.8.19까지 돌린 전체 구동이면 평균도 빈칸.
+
+### 전체 구동의 전력·에너지
+전체 구동은 일부 반복만 정밀 계산한다(`--sample-rate`). ServeLoop은 건너뛴 반복에서 쓰기만 실행하고 읽기는 뺀다. 그래서 0.8.19까지는 읽기 에너지가 정밀 계산한 반복의 몫뿐인데 전체 실행 시간으로 나눠, 전력과 에너지가 작게 나왔다.
+- 이제 건너뛴 반복의 읽기를 추정해 더한다. 같은 층(반복 종류, 동시 수, 문맥 길이 구간)의 정밀 계산한 반복에서 접근 바이트당 읽기 수를 구해, 건너뛴 반복의 접근 바이트에 곱한다. 계산은 `sampled.py`.
+- 고친 값: `hbf_energy_j`, `hbm_energy_j`, `hbf_dyn_power_w`, `hbm_dyn_power_w`, `total_power_w`, `energy_per_token_mj`.
+- CSV 맨 끝의 `energy_estimated_pct` = HBF·HBM 동적 에너지 가운데 추정한 몫(%). 모든 반복을 계산한 실행과 0.8.19까지의 결과는 빈칸.
+- 횟수(`hbf_page_reads`, `hbm_accesses`, `hbm_read_gb`, Plane별 읽기 등)와 `hbf_thermal_media_energy_j`, `hbm_thermal_energy_j`는 엔진이 센 값 그대로라 건너뛴 반복의 읽기가 없다.
+- 고치지 못한 것: 건너뛴 반복에서는 읽기 열도 생기지 않는다. 온도와 발열 제한이 실제보다 약하고, 그래서 시간(TPOT, 처리량)도 실제보다 좋게 나올 수 있다. 열용량을 줄여 일부러 발열 제한에 걸리게 한 작은 시험에서 디코드 TPOT이 1.54 ms로 나왔고, 모든 반복을 계산하면 3.43 ms였다. 이때는 에너지는 맞아도 전력은 실제보다 크게 나온다.
+- 스냅샷, 간단, 엔진 단독은 모든 반복을 계산하므로 전과 같다.
+
 ## 0.8.19: 엔진 버전에 FlashLab 업데이트 날짜 (2026-12-28)
 버전 옆에 FlashLab이 그 커밋을 올린 날짜(커밋에 적힌 시간대 기준)를 붙인다. 계산과 버전 값은 그대로다.
 

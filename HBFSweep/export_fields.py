@@ -8,6 +8,7 @@
 import json, threading
 from pathlib import Path
 
+import hbf_bandwidth, sampled
 from engine_dates import date, dated
 
 CELL_MAX = 32767
@@ -106,22 +107,22 @@ def batch_row(b):
 
 
 def read_result(path):
-    """ServeLoop result.json → (필드, 배치 배열)."""
+    """ServeLoop result.json → (필드, 배치 배열, 일부 반복만 정밀 계산했으면 장치 합계에 빠진 HBF 페이지 읽기 수)."""
     d = json.loads(path.read_text(encoding="utf-8"))
     s, t = get(d, "serveloop", "summary"), get(d, "final_execution", "session", "final_measurement", "device_workload_totals")
     out = {("summary_requests" if k == "requests" else k): get(s, k) for k in SUMMARY}
     out["kv_swap_out_bytes"] = get(d, "final_execution", "placement", "cumulative", "kv_swap_out_bytes")
     out.update({f"{dev}_{k}": get(t, dev, "state", k) if k in STATE else get(t, dev, k) for dev, k in STATS})
     bs = get(d, "serveloop", "batches")
-    return out, [batch_row(b) for b in bs] if isinstance(bs, list) else None
+    return out, [batch_row(b) for b in bs] if isinstance(bs, list) else None, (sampled.missing_reads(d) or {}).get("hbf")
 
 
 def read_summary(path, name):
-    """엔진 단독 summary.json에서 이름이 같은 시나리오 → (필드, 배치 없음)."""
+    """엔진 단독 summary.json에서 이름이 같은 시나리오 → (필드, 배치 없음, 전부 계산)."""
     d = json.loads(path.read_text(encoding="utf-8"))
     sc = next((s for s in d.get("scenarios") or [] if s.get("name") == name), None)
     return {"trace_digest": get(d, "workload", "trace_digest", "value"), "scenario_name": get(sc, "name"),
-            **{f"{dev}_{k}": get(sc, f"{dev}_stats", k) for dev, k in STATS}}, None
+            **{f"{dev}_{k}": get(sc, f"{dev}_stats", k) for dev, k in STATS}}, None, None
 
 
 CACHE, LOCK = {}, threading.Lock()
@@ -131,7 +132,7 @@ def cached(fn, path, *a):
     """원본이 클 수 있어(전체 구동 1 GB 이상) 뽑은 값만 기억. 파일이 없거나 못 읽으면 None."""
     with LOCK:
         try:
-            st = path.stat(); key = (str(path), *a); sig = (st.st_mtime_ns, st.st_size)
+            st = path.stat(); key = (fn.__name__, str(path), *a); sig = (st.st_mtime_ns, st.st_size)
             if CACHE.get(key, (None,))[0] != sig:
                 if len(CACHE) >= 2000:
                     CACHE.clear()
@@ -142,10 +143,10 @@ def cached(fn, path, *a):
 
 
 def point_raw(run, spec, p):
-    """점 하나의 원본에서 읽은 값 → (필드 전부, 배치 배열 또는 None). run = 스윕 폴더, 없으면 None."""
-    out, batches = dict.fromkeys(RAW), None
+    """점 하나의 원본에서 읽은 값 → (필드 전부, 배치 배열 또는 None, HBF 대역폭 열). run = 스윕 폴더, 없으면 None."""
+    out, batches, miss = dict.fromkeys(RAW), None, None
     if not run:
-        return out, None
+        return out, None, hbf_bandwidth.fields(spec, p, None, None)
     d = Path(run) / f"p{p['i']:03d}"
     ks = sorted((k for k in d.glob("k[0-9]*") if k.name[1:].isdigit()), key=lambda k: int(k.name[1:]))
     if ks:                                  # 연구판 열 루프: 마지막 반복이 점의 결과
@@ -163,8 +164,8 @@ def point_raw(run, spec, p):
             res = sorted((d / "out").glob("*/result.json"))
             got = cached(read_result, res[-1]) if res else None
         if got:
-            out.update(got[0]); batches = got[1]
-    return out, batches
+            out.update(got[0]); batches, miss = got[1:]
+    return out, batches, hbf_bandwidth.fields(spec, p, miss, cached(hbf_bandwidth.read_limits, d / "system.cfg"))
 
 
 def spec_fields(st, p):
@@ -200,18 +201,18 @@ def for_json(st, run):
     """{점 번호: {"analysis": 기존 JSON에 없던 값, "batch_stats": 배열 또는 null}}"""
     out = {}
     for p in st["points"]:
-        raw, bs = point_raw(run, st.get("spec") or {}, p)
-        out[p["i"]] = {"analysis": raw, "batch_stats": bs}
+        raw, bs, bw = point_raw(run, st.get("spec") or {}, p)
+        out[p["i"]] = {"analysis": {**raw, **bw}, "batch_stats": bs}
     return out
 
 
 def for_csv(st, run, have):
-    """(새 열 이름, 점마다 값 목록). have = 기존 열 이름: 이미 있으면 넣지 않음."""
+    """(새 열 이름, 점마다 값 목록, 점마다 맨 끝에 붙일 HBF 대역폭 값). have = 기존 열 이름: 이미 있으면 넣지 않음."""
     cols = [k for k in (*SPEC, *RAW, *METRICS, "batch_stats", *TOTALS) if k not in have]
-    rows = []
+    rows, bws = [], []
     for p in st["points"]:
-        raw, bs = point_raw(run, st.get("spec") or {}, p)
+        raw, bs, bw = point_raw(run, st.get("spec") or {}, p)
         text = json.dumps(bs, separators=(",", ":")) if bs is not None else None
         v = {**(p.get("metrics") or {}), **raw, **spec_fields(st, p), **batch_totals(bs), "batch_stats": text if text and len(text) <= CELL_MAX else None}
-        rows.append([str(x).lower() if isinstance(x, bool) else x for x in map(v.get, cols)])
-    return cols, rows
+        rows.append([str(x).lower() if isinstance(x, bool) else x for x in map(v.get, cols)]); bws.append(list(bw.values()))
+    return cols, rows, bws

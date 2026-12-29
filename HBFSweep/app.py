@@ -8,6 +8,7 @@ import argparse, runtimes, plot, engine_mode, export, counts, jobqueue, updater,
 import export_fields  # noqa: E402
 import cpu_load  # noqa: E402  (화면의 CPU 부하율)
 import run_progress  # noqa: E402  (0.8.8)
+import sampled  # noqa: E402  (0.8.20: 일부 반복만 정밀 계산한 실행의 읽기·에너지 추정)
 import engine_dates  # noqa: E402  (0.8.19: FlashLab 업데이트 날짜)
 import engine_select  # noqa: E402  (0.8.15: 엔진 고르기)
 import shared, share_save  # noqa: E402  (0.8.11: 공유 저장소 보기, 0.8.12: 저장)
@@ -30,7 +31,7 @@ OLD_TOOLS = engine_select.Tools(SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF, REF_
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.19"
+APP_VERSION = "0.8.20"
 SERVER_MODE = os.environ.get("HBFSWEEP_SERVER", "").strip() == "1"     # 0.8.13: 여럿이 함께 쓰는 서버용. 기본 꺼짐 (개인 설치본은 전과 같음)
 ADMIN_ONLY = {"/api/update/apply": "업데이트는", "/api/shared/repo": "공유 저장소 주소는", "/api/shared/save/mode": "저장 방식은", "/api/shared/login": "GitHub 로그인은"}
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
@@ -299,6 +300,11 @@ def extract(result_path, actual):
     # 에너지·전력: 시뮬레이터의 열 모델 동적 에너지(J) / 실행 구간. 정적 전력은 cfg 값 x 스택 수(가정치, 에너지 합계에는 안 들어 있음)
     dur = (s.get("duration_ns") or 0) / 1e9
     e_hbf, e_hbm = hbf.get("thermal_media_energy_j") or 0.0, hbm.get("thermal_energy_j") or 0.0
+    miss = sampled.missing_reads(r)          # 일부 반복만 정밀 계산했으면 건너뛴 반복의 읽기 에너지를 추정해 더함 (횟수 항목은 센 값 그대로)
+    if miss:
+        a_hbf, a_hbm = sampled.missing_energy(miss, cfg_kv((Path(result_path).parents[2] / "system.cfg").read_text()))
+        e_hbf += a_hbf; e_hbm += a_hbm
+        m.update(hbf_page_reads_est=(m["hbf_page_reads"] or 0) + miss["hbf"], energy_estimated_pct=(a_hbf + a_hbm) / (e_hbf + e_hbm) * 100 if e_hbf + e_hbm else None)
     st_hbf = actual["hbf_static_w"] * actual["hbf_stacks"]; st_hbm = actual["hbm_static_w"] * actual["hbm_stacks"]
     m.update({"duration_s": dur, "hbf_energy_j": e_hbf, "hbm_energy_j": e_hbm,
               "hbf_dyn_power_w": e_hbf / dur if dur else None, "hbm_dyn_power_w": e_hbm / dur if dur else None,
@@ -775,12 +781,13 @@ def csv_text(points, more=None):
 
 
 def csv_more(st, run):
-    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진이나 ServeLoop 수정판을 고른 스윕이면 그 값, 맨 끝에 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값)."""
+    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진이나 ServeLoop 수정판을 고른 스윕이면 그 값, 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값), 맨 끝에 HBF 평균 대역폭과 상한 (hbf_bandwidth), 에너지 가운데 추정한 몫."""
     sp = st.get("spec") or {}; pick = [k for k in ("hbfsim", "hbf_stack", "serveloop") if sp.get(k)]
     ran = export_fields.run_csv(run_info(st))
     def f(have):
-        cols, rows = export_fields.for_csv(st, run, have)
-        return cols + pick + list(ran), [r + [sp[k] for k in pick] + list(ran.values()) for r in rows]
+        cols, rows, bws = export_fields.for_csv(st, run, have)
+        return cols + pick + list(ran) + list(export_fields.hbf_bandwidth.COLUMNS) + ["energy_estimated_pct"], [r + [sp[k] for k in pick] + list(ran.values()) + b + [(p.get("metrics") or {}).get("energy_estimated_pct")]
+                                                                   for r, b, p in zip(rows, bws, st["points"])]
     return f
 
 
