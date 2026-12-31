@@ -18,7 +18,6 @@ from collections import namedtuple
 from pathlib import Path
 
 import early_stop
-from engine_dates import date
 
 OLD, NEW = "2f76b46", "1d0d196"
 OLD_MOD, NEW_MOD = MODS = ("2f76b46-mod1", "1d0d196-mod1")      # 시간별 온도 기록, 일찍 멈춤
@@ -106,8 +105,8 @@ def serveloop_ok(folder, name=SL_MOD):
 
 def serveloop_choices(old):
     """화면의 ServeLoop 선택지."""
-    return [{"id": "", "label": f"원본 (ServeLoop {SL_OLD}, {date(SL_OLD)})", "ok": True},
-            {"id": SL_MOD, "label": f"수정판 (ServeLoop {SL_MOD}, 원본 {date(SL_MOD)}) · 재계산 목표에 이미 만든 토큰 포함", "ok": serveloop_ok(serveloop(old, {"serveloop": SL_MOD}))}]
+    return [{"id": "", "label": SL_OLD, "ok": True},
+            {"id": SL_MOD, "label": SL_MOD, "ok": serveloop_ok(serveloop(old, {"serveloop": SL_MOD}))}]
 
 
 def overlay(stack, hbf_stacks):
@@ -131,10 +130,7 @@ def label(spec, ver=str):
 
 
 def choices(old):
-    """화면의 선택지. ok = 그 엔진이 설치돼 있는지."""
-    ok = ready(old, {"hbfsim": NEW})
-    out = [{"id": "", "label": f"이전 엔진 {OLD} ({date(OLD)}) · {STACKS['256']}", "ok": True, "defaults": {}}]
-    return out + [{"id": f"{NEW}:{s}", "label": f"새 엔진 {NEW} ({date(NEW)}) · {'새 기본 스택' if s == '1024' else '이전 스택'} {t}", "ok": ok, "defaults": defaults(s)}
-                  for s, t in STACKS.items()] \
-        + [{"id": f"{v}:{s}", "label": f"수정판 {v} (원본 {date(v)}) · {STACKS[s]} · 시간별 온도 기록", "ok": ready(old, {"hbfsim": v}), "defaults": defaults(s), "mod": True}
-           for v, s in ((OLD_MOD, "256"), (NEW_MOD, "1024"), (NEW_MOD, "256"))]
+    """화면의 선택지. ok = 그 엔진이 설치돼 있는지. 이름은 버전만 적고, 스택이 둘인 버전만 뱅크 수로 가름. 설명은 화면 오른쪽 위 "엔진 버전" (index.html)."""
+    return [{"id": "", "label": OLD, "ok": True, "defaults": {}}] \
+        + [{"id": f"{v}:{s}", "label": v if v == OLD_MOD else f"{v} · {int(s):,} 뱅크", "ok": ready(old, {"hbfsim": v}), "defaults": defaults(s), **({"mod": True} if v in MODS else {})}
+           for v, s in ((NEW, "1024"), (NEW, "256"), (OLD_MOD, "256"), (NEW_MOD, "1024"), (NEW_MOD, "256"))]
