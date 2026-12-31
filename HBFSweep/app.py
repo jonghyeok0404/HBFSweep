@@ -8,6 +8,9 @@ import argparse, runtimes, plot, engine_mode, export, counts, jobqueue, updater,
 import export_fields  # noqa: E402
 import cpu_load  # noqa: E402  (화면의 CPU 부하율)
 import run_progress  # noqa: E402  (0.8.8)
+import early_stop  # noqa: E402  (0.8.21)
+import lifetime  # noqa: E402  (0.8.23)
+import sampled  # noqa: E402  (0.8.20: 일부 반복만 정밀 계산한 실행의 읽기·에너지 추정)
 import engine_dates  # noqa: E402  (0.8.19: FlashLab 업데이트 날짜)
 import engine_select  # noqa: E402  (0.8.15: 엔진 고르기)
 import shared, share_save  # noqa: E402  (0.8.11: 공유 저장소 보기, 0.8.12: 저장)
@@ -30,7 +33,7 @@ OLD_TOOLS = engine_select.Tools(SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF, REF_
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.19"
+APP_VERSION = "0.8.23"
 SERVER_MODE = os.environ.get("HBFSWEEP_SERVER", "").strip() == "1"     # 0.8.13: 여럿이 함께 쓰는 서버용. 기본 꺼짐 (개인 설치본은 전과 같음)
 ADMIN_ONLY = {"/api/update/apply": "업데이트는", "/api/shared/repo": "공유 저장소 주소는", "/api/shared/save/mode": "저장 방식은", "/api/shared/login": "GitHub 로그인은"}
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
@@ -130,6 +133,8 @@ def apply_cost(spec):
         spec.setdefault("snap_suffix_tokens", c["suffix"])
     else:
         spec.setdefault("full_requests", c["requests"]); spec.setdefault("sample_rate", c["sample_rate"])
+        if spec.get("early_stop"):
+            spec["sample_rate"] = 1             # 일찍 멈춤은 멈추기 전까지 모든 반복을 정밀 계산
 
 
 def read_base_cfg():
@@ -299,6 +304,11 @@ def extract(result_path, actual):
     # 에너지·전력: 시뮬레이터의 열 모델 동적 에너지(J) / 실행 구간. 정적 전력은 cfg 값 x 스택 수(가정치, 에너지 합계에는 안 들어 있음)
     dur = (s.get("duration_ns") or 0) / 1e9
     e_hbf, e_hbm = hbf.get("thermal_media_energy_j") or 0.0, hbm.get("thermal_energy_j") or 0.0
+    miss = sampled.missing_reads(r)          # 일부 반복만 정밀 계산했으면 건너뛴 반복의 읽기 에너지를 추정해 더함 (횟수 항목은 센 값 그대로)
+    if miss:
+        a_hbf, a_hbm = sampled.missing_energy(miss, cfg_kv((Path(result_path).parents[2] / "system.cfg").read_text()))
+        e_hbf += a_hbf; e_hbm += a_hbm
+        m.update(hbf_page_reads_est=(m["hbf_page_reads"] or 0) + miss["hbf"], energy_estimated_pct=(a_hbf + a_hbm) / (e_hbf + e_hbm) * 100 if e_hbf + e_hbm else None)
     st_hbf = actual["hbf_static_w"] * actual["hbf_stacks"]; st_hbm = actual["hbm_static_w"] * actual["hbm_stacks"]
     m.update({"duration_s": dur, "hbf_energy_j": e_hbf, "hbm_energy_j": e_hbm,
               "hbf_dyn_power_w": e_hbf / dur if dur else None, "hbm_dyn_power_w": e_hbm / dur if dur else None,
@@ -372,8 +382,8 @@ class Sweep:
         self.basic = spec.get("mode") == "basic"
         self.stack = engine_select.clean(spec)
         self.tools = engine_select.tools(OLD_TOOLS, spec)
-        if self.stack and not (self.tools.sim.exists() and self.tools.ref.exists()):
-            raise ValueError("새 엔진이 설치돼 있지 않음: install.sh (Windows는 install.bat)를 다시 실행하세요")
+        if self.stack and not engine_select.ready(OLD_TOOLS, spec):
+            raise ValueError("고른 엔진이 설치돼 있지 않음: install.sh (Windows는 install.bat)를 다시 실행하세요")
         self.serveloop = engine_select.serveloop(SERVELOOP, spec)
         if spec.get("serveloop") and not engine_select.serveloop_ok(self.serveloop):
             raise ValueError("ServeLoop 수정판이 설치돼 있지 않음: install.sh (Windows는 install.bat)를 다시 실행하세요")
@@ -493,7 +503,7 @@ class Sweep:
             self.points.append(pt)
 
     def _temps(self, pt, path, engine=False):
-        if self.stack == "1024" or any(k in (pt.get("params") or {}) for k in R_CFG):
+        if self.stack == "1024" or engine_select.modified(self.spec) or any(k in (pt.get("params") or {}) for k in R_CFG):
             pt["metrics"].update(peak_temps(path, engine))
 
     def _init_common(self, spec, workers):
@@ -622,6 +632,7 @@ class Sweep:
         model = str(self.serveloop / "models" / sp["model"])
         pc = bool(sp.get("page_counts"))
         page_env = {"HBFSIM_PAGE_COUNTS": str(d.resolve() / counts.PAGE_BIN)} if pc else {}
+        heat_env = {"HBFSIM_THERMAL_TRACE": str(d.resolve() / early_stop.TRACE)} if engine_select.modified(sp) else {}   # 수정판: 시간별 온도 기록
         pt["status"] = "running"; t0 = time.time(); pt["started"] = t0
         self._save()                      # 저장소에도 '실행 중'으로 바로 반영
         try:
@@ -632,7 +643,7 @@ class Sweep:
                 self._exec(pt, d, "reference", [str(self.tools.count_ref if pc else self.tools.ref), "--config", str(self.tools.policy), "--config", str(d / "system.cfg"),
                                                 "--trace", str(e / "trace.txt"), "--initial-image-trace", str(e / "initial.txt"),
                                                 "--scenarios", sp["scenario"], "--trace-mode", "off",
-                                                "--summary-json", str(d / "summary.json")] + extra, env=page_env)
+                                                "--summary-json", str(d / "summary.json")] + extra, env={**page_env, **heat_env})
                 pt["metrics"] = engine_mode.extract(d / "summary.json", self.engine_info, pt["actual"]); pt["status"] = "done"
                 self._temps(pt, d / "summary.json", True)
                 if geom:
@@ -702,12 +713,19 @@ class Sweep:
                 if not geom:
                     run = [sys.executable, str(HERE / "run_progress.py"), str(d), "--"] + run[3:]
                 env = {"PYTHONPATH": str(self.serveloop), **(env or {}), "HBFSWEEP_PROGRESS": "1"}
+            if sp.get("early_stop"):              # 0.8.21: 온도와 반복 시간이 멈추면 정밀 계산을 멈추고 외삽 (횟수 기록과는 함께 못 씀)
+                run = [sys.executable, str(HERE / "early_stop.py"), str(d), *(x for k, v in sp["early_stop"].items() for x in ("--set", f"{k}={v}")), "--"] + run[run.index("run", 3):]
+            if heat_env:
+                env = {"PYTHONPATH": str(self.serveloop), **(env or {}), **heat_env}
             self._exec(pt, d, "run", run, env=env)
             res = sorted((d / "out").glob("*/result.json"))
             if not res:
                 raise RuntimeError("result.json 없음")
             pt["metrics"] = extract(res[-1], pt["actual"]); pt["status"] = "done"
             self._temps(pt, res[-1])
+            if sp.get("early_stop"):
+                es = json.loads((d / early_stop.NAME).read_text(encoding="utf-8"))
+                pt["metrics"].update(iterations_timed=es["timed_iterations"], iterations_extrapolated=es["extrapolated_iterations"], extrapolated_ms=es["extrapolated_ms"])
             if geom:
                 def _c():
                     out = counts.from_stream(d, geom, json.loads((d / "heat_sum.json").read_text()))
@@ -775,12 +793,14 @@ def csv_text(points, more=None):
 
 
 def csv_more(st, run):
-    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진이나 ServeLoop 수정판을 고른 스윕이면 그 값, 맨 끝에 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값)."""
+    """CSV 뒤에 붙일 열: 분석용 값, 새 엔진이나 ServeLoop 수정판을 고른 스윕이면 그 값, 돌린 기기·걸린 시간·버전 (모든 줄에 같은 값), 맨 끝에 HBF 평균 대역폭과 상한 (hbf_bandwidth), 에너지 가운데 추정한 몫."""
     sp = st.get("spec") or {}; pick = [k for k in ("hbfsim", "hbf_stack", "serveloop") if sp.get(k)]
+    late = ["energy_estimated_pct"] + (["iterations_timed", "iterations_extrapolated", "extrapolated_ms"] if sp.get("early_stop") else [])
     ran = export_fields.run_csv(run_info(st))
     def f(have):
-        cols, rows = export_fields.for_csv(st, run, have)
-        return cols + pick + list(ran), [r + [sp[k] for k in pick] + list(ran.values()) for r in rows]
+        cols, rows, bws = export_fields.for_csv(st, run, have)
+        return cols + pick + list(ran) + list(export_fields.hbf_bandwidth.COLUMNS) + late, [r + [sp[k] for k in pick] + list(ran.values()) + b + [(p.get("metrics") or {}).get(k) for k in late]
+                                                                   for r, b, p in zip(rows, bws, st["points"])]
     return f
 
 
@@ -893,7 +913,7 @@ def engine_versions(spec=None):
     """그 스윕이 쓰는 엔진의 커밋 (spec이 없으면 이전 엔진)."""
     sim_repo = engine_select.tools(OLD_TOOLS, spec or {}).sim.parent.parent
     g = lambda d: _sh(["git", "-C", str(d), "rev-parse", "--short", "HEAD"])
-    return {"app": APP_VERSION, "serveloop": (spec or {}).get("serveloop") or g(SERVELOOP), "hbfsim": g(sim_repo)}
+    return {"app": APP_VERSION, "serveloop": (spec or {}).get("serveloop") or g(SERVELOOP), "hbfsim": spec["hbfsim"] if engine_select.modified(spec) else g(sim_repo)}
 
 
 def experiment_key(spec, axes):
@@ -1372,7 +1392,7 @@ def load_past():
 
 
 RAW_FILES = ("system.cfg", "cmds.txt", "placement.json", "metrics.json", *counts.COUNT_FILES,
-             "summary.json", "run.err", "reference.err")
+             "summary.json", "run.err", "reference.err", early_stop.NAME, f"{early_stop.TRACE}.hbf.csv", f"{early_stop.TRACE}.hbm.csv")
 
 
 def _name_unit(label, unit=""):
@@ -1576,6 +1596,18 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"error": "횟수 파일 없음 ('횟수 기록'을 켜고 이 기기에서 돈 스윕만)"}, 404)
             return self._send(200, export.raw_zip(pts, st["id"], run_info(st)), "application/zip",
                               {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}{"_" + p if p else ""}_counts.zip"'})
+        if u.path in ("/api/lifetime", "/api/lifetime.csv"):   # 0.8.23: 신뢰성 모델 (끝난 결과에서 물어볼 때만 계산, 저장하지 않음)
+            st, _ = state_of(q)
+            if not st:
+                return self._json({"error": "없음"}, 404)
+            try:
+                rows = lifetime.sweep(raw_dir(st), st, lifetime.options({k: v[0] for k, v in q.items()}))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            if u.path == "/api/lifetime":
+                return self._json({"rows": rows})
+            text = "\ufeff" + lifetime.to_csv(rows, [a["param"] for a in st.get("axes") or []], export_fields.run_csv(run_info(st)), st["id"])
+            return self._send(200, text, "text/csv; charset=utf-8", {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}_lifetime.csv"'})
         if u.path == "/api/pointfile":
             st, _ = state_of(q)
             f = q.get("f", [""])[0]; p = q.get("p", [""])[0]
@@ -1847,7 +1879,7 @@ def main():
     load_past()
     if WINDOWS:                                     # 앱 폴더 경로에 한글이 있어도 엔진이 파일을 쓰게 함 (win_utf8.py)
         import win_utf8
-        for n, r in win_utf8.ensure([*OLD_TOOLS[:4], *[p for p in engine_select.tools(OLD_TOOLS, {"hbfsim": engine_select.NEW})[:4] if p.exists()]]):
+        for n, r in win_utf8.ensure([*OLD_TOOLS[:4], *[p for v in (engine_select.NEW, *engine_select.MODS) for p in dict.fromkeys(engine_select.tools(OLD_TOOLS, {"hbfsim": v})[:4]) if p.exists()]]):
             print(f"한글 경로 처리 {n}: {r}")
     print(f"hbfsweep {APP_VERSION}: http://{ARGS.host}:{ARGS.port}  device={DEVICE}  workers={ARGS.workers}  store={STORE}")
     import socket as _sock

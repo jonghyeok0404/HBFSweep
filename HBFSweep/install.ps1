@@ -8,7 +8,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"   # 0.7.7: 한글 사용자 이름이 든 Python 경로가 깨지지 않게
 
 function Restore-Builds {   # 실패로 끝날 때: 옮겨 둔 예전 빌드를 되돌림
-  foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount") { $b = "engines\$n\build"
+  foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount", "HBFSim-2f76b46-mod1", "HBFSim-1d0d196-mod1") { $b = "engines\$n\build"
     if (Test-Path "$b.moved") { if (Test-Path $b) { Remove-Item $b -Recurse -Force }; Rename-Item "$b.moved" "build" } }
 }
 function Fail($m) { Restore-Builds; Write-Host "오류: $m" -ForegroundColor Red; exit 1 }
@@ -149,6 +149,27 @@ function Build-ServeLoopMod {
 }
 $SLM_OK = if (Build-ServeLoopMod) { "yes" } else { "no" }
 if ($SLM_OK -eq "no") { Write-Host "주의: ServeLoop 수정판을 만들지 못했습니다. 원본 ServeLoop은 그대로 됩니다" -ForegroundColor Yellow }
+# 0.8.21: HBFSim 수정판 (시간별 온도 기록). 원본은 그대로 두고 커밋을 고정한 사본에만 패치를 넣어 빌드. 실패해도 원본으로는 전과 같이 돌아감
+function Build-Mod($ref) {
+  $v = $ref.Substring(0, 7) + "-mod1"; $n = "HBFSim-$v"; $d = "engines\$n"
+  if (-not (Test-Path "$d\.git")) { & $GIT -c core.autocrlf=false clone --quiet --no-hardlinks "engines\HBFSim" $d | Out-Host; if ($LASTEXITCODE) { return $false } }
+  & $GIT -C $d config core.autocrlf false
+  & $GIT -C $d fetch --quiet "$PSScriptRoot\engines\HBFSim" "refs/remotes/origin/main" | Out-Host; if ($LASTEXITCODE) { return $false }
+  & $GIT -C $d checkout --quiet --force $ref | Out-Host; if ($LASTEXITCODE) { return $false }
+  & $GIT -C $d clean -fdq -e build -e build.moved | Out-Host; if ($LASTEXITCODE) { return $false }
+  foreach ($p in "hbfsim-$v.patch", "hbfsim-page-counts.patch") { & $GIT -C $d apply --ignore-whitespace "$PSScriptRoot\patches\$p" | Out-Host; if ($LASTEXITCODE) { return $false } }
+  Test-Moved $n | Out-Host
+  return (Build-One $n "engines\cmake_$v.log")
+}
+Write-Host "HBFSim 수정판 (2f76b46-mod1, 1d0d196-mod1) 빌드 ..."
+$MOD = @{}
+foreach ($ref in "2f76b468490f4eff936d90d6b9acbca5fdce7191", "1d0d196cf4d3473979bddd3afe286134c674cf1f") {
+  $v = $ref.Substring(0, 7) + "-mod1"; $MOD[$v] = "yes"
+  if (-not (Build-Mod $ref)) {
+    $MOD[$v] = "no"; Remove-Item "engines\HBFSim-$v\HBFSWEEP_VARIANT" -Force -ErrorAction SilentlyContinue   # 앱은 이 파일이 있어야 수정판으로 인정
+    Write-Host "주의: HBFSim 수정판 $v 을(를) 만들지 못했습니다 (engines\cmake_$v.log). 원본 엔진은 그대로 됩니다" -ForegroundColor Yellow
+  }
+}
 $BUILD_S = [int]((Get-Date) - $t0).TotalSeconds
 $SIM = "engines\HBFSim\build\hbfsim.exe"
 if (-not (Test-Path $SIM)) { Fail "빌드 결과 $SIM 이 없습니다" }
@@ -159,9 +180,9 @@ $PYV = (& $PY -c "import platform; print(platform.python_version())")
 $lock = @(
   "device=$Device", "python=$PY", "python_version=$PYV", "cmake=$CMAKE_V", "compiler=$GCC_V",
   "hbfsim=$(& $GIT -C engines/HBFSim rev-parse HEAD)", "serveloop=$(& $GIT -C engines/ServeLoop rev-parse HEAD)",
-  "hbfsim_new=$HBFSIM_NEW_REF", "hbfsim_new_ok=$NEW_OK", "serveloop_mod_ok=$SLM_OK", "page_count_engine=$PAGE_OK", "page_count_engine_new=$NEW_PAGE_OK", "build_seconds=$BUILD_S", "installed=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')", "platform=windows"
+  "hbfsim_new=$HBFSIM_NEW_REF", "hbfsim_new_ok=$NEW_OK", "hbfsim_mod_ok=$($MOD['2f76b46-mod1'])", "hbfsim_new_mod_ok=$($MOD['1d0d196-mod1'])", "serveloop_mod_ok=$SLM_OK", "page_count_engine=$PAGE_OK", "page_count_engine_new=$NEW_PAGE_OK", "build_seconds=$BUILD_S", "installed=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')", "platform=windows"
 ) -join "`n"
 [IO.File]::WriteAllText("$PSScriptRoot\engines\engines.lock", "$lock`n")
-foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount") { if (Test-Path "engines\$n\build.moved") { Remove-Item "engines\$n\build.moved" -Recurse -Force } }
+foreach ($n in "HBFSim", "HBFSim-pagecount", "HBFSim-1d0d196", "HBFSim-1d0d196-pagecount", "HBFSim-2f76b46-mod1", "HBFSim-1d0d196-mod1") { if (Test-Path "engines\$n\build.moved") { Remove-Item "engines\$n\build.moved" -Recurse -Force } }
 Write-Host "설치 완료 ($BUILD_S 초 빌드). 실행: HBFSweep.bat 더블클릭 또는 start.bat" -ForegroundColor Green
 Write-Host $lock

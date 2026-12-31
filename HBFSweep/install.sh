@@ -41,7 +41,7 @@ check_moved() {
 }
 finish_builds() {
   local n
-  for n in HBFSim HBFSim-pagecount HBFSim-1d0d196 HBFSim-1d0d196-pagecount; do
+  for n in HBFSim HBFSim-pagecount HBFSim-1d0d196 HBFSim-1d0d196-pagecount HBFSim-2f76b46-mod1 HBFSim-1d0d196-mod1; do
     [ -d "engines/$n/build.moved" ] || continue
     if [ "$BUILD_DONE" = yes ]; then rm -rf "engines/$n/build.moved"
     else rm -rf "engines/$n/build"; mv "engines/$n/build.moved" "engines/$n/build"; fi
@@ -81,6 +81,19 @@ if { [ -d "engines/$SLM/.git" ] || git -c advice.detachedHead=false clone --quie
   && git -C "engines/$SLM" fetch --quiet "$PWD/engines/ServeLoop" HEAD && git -C "engines/$SLM" checkout --quiet --force 7d5d7a4b767d131225cd93bb6f8056f4ef67b278 \
   && git -C "engines/$SLM" clean -fdq && git -C "engines/$SLM" apply "$SLPATCH"; then SLM_OK=yes
 else echo "주의: ServeLoop 수정판을 만들지 못했습니다. 원본 ServeLoop은 그대로 됩니다"; fi
+# 0.8.21: HBFSim 수정판 (시간별 온도 기록). 원본은 그대로 두고 커밋을 고정한 사본에만 패치를 넣어 빌드. 실패해도 원본으로는 전과 같이 돌아감
+build_mod() {  # 커밋 → engines/HBFSim-<짧은 커밋>-mod1
+  local v="${1:0:7}-mod1" d="engines/HBFSim-${1:0:7}-mod1"
+  { [ -d "$d/.git" ] || git -c advice.detachedHead=false clone --quiet --no-hardlinks engines/HBFSim "$d"; } \
+    && git -C "$d" fetch --quiet "$PWD/engines/HBFSim" refs/remotes/origin/main && git -C "$d" checkout --quiet --force "$1" \
+    && git -C "$d" clean -fdq -e build -e build.moved && git -C "$d" apply "$PWD/patches/hbfsim-$v.patch" && git -C "$d" apply "$PATCH" \
+    && check_moved "HBFSim-$v" && build_one "HBFSim-$v" "cmake_$v.log" && return 0
+  rm -f "$d/HBFSWEEP_VARIANT"      # 앱은 이 파일이 있어야 수정판으로 인정
+  echo "주의: HBFSim 수정판 $v 을(를) 만들지 못했습니다 (engines/cmake_$v.log). 원본 엔진은 그대로 됩니다"; return 1
+}
+MOD_OLD_OK=no; MOD_NEW_OK=no
+if build_mod 2f76b468490f4eff936d90d6b9acbca5fdce7191; then MOD_OLD_OK=yes; fi
+if build_mod 1d0d196cf4d3473979bddd3afe286134c674cf1f; then MOD_NEW_OK=yes; fi
 BUILD_S=$(( $(date +%s) - T0 ))
 [ -x engines/HBFSim/build/hbfsim ] || { echo "빌드 결과 build/hbfsim 이 없습니다"; exit 1; }
 BUILD_DONE=yes
@@ -93,6 +106,8 @@ hbfsim=$(git -C engines/HBFSim rev-parse HEAD)
 serveloop=$(git -C engines/ServeLoop rev-parse HEAD)
 hbfsim_new=$(git -C "engines/$NEW" rev-parse HEAD 2>/dev/null || echo -)
 hbfsim_new_ok=$NEW_OK
+hbfsim_mod_ok=$MOD_OLD_OK
+hbfsim_new_mod_ok=$MOD_NEW_OK
 serveloop_mod_ok=$SLM_OK
 serveloop_mod_patch=$(shasum -a 256 "$SLPATCH" | cut -c1-16)
 page_count_engine=$PAGE_OK
