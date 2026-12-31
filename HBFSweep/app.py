@@ -9,6 +9,7 @@ import export_fields  # noqa: E402
 import cpu_load  # noqa: E402  (화면의 CPU 부하율)
 import run_progress  # noqa: E402  (0.8.8)
 import early_stop  # noqa: E402  (0.8.21)
+import lifetime  # noqa: E402  (0.8.23)
 import sampled  # noqa: E402  (0.8.20: 일부 반복만 정밀 계산한 실행의 읽기·에너지 추정)
 import engine_dates  # noqa: E402  (0.8.19: FlashLab 업데이트 날짜)
 import engine_select  # noqa: E402  (0.8.15: 엔진 고르기)
@@ -32,7 +33,7 @@ OLD_TOOLS = engine_select.Tools(SIMULATOR, REFERENCE, COUNT_SIM, COUNT_REF, REF_
 BASE_CFG = Path(os.environ.get("HBFSWEEP_BASE_CFG", SERVELOOP / "configs/systems/2hbm-6hbf.cfg"))   # 개발자 모드 기준 = 논문 2H6F
 RUNS = HERE / "runs"
 STORE = Path(os.environ.get("HBFSWEEP_STORE", HERE / "store"))   # 결과 저장소: store/<기기>/<스윕id>.json
-APP_VERSION = "0.8.22"
+APP_VERSION = "0.8.23"
 SERVER_MODE = os.environ.get("HBFSWEEP_SERVER", "").strip() == "1"     # 0.8.13: 여럿이 함께 쓰는 서버용. 기본 꺼짐 (개인 설치본은 전과 같음)
 ADMIN_ONLY = {"/api/update/apply": "업데이트는", "/api/shared/repo": "공유 저장소 주소는", "/api/shared/save/mode": "저장 방식은", "/api/shared/login": "GitHub 로그인은"}
 TRIM_LOGS = True      # 횟수 기록 뒤 집계용 중간 로그 지우기의 기본값 (spec "trim_logs"로 바꿈)
@@ -1595,6 +1596,18 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"error": "횟수 파일 없음 ('횟수 기록'을 켜고 이 기기에서 돈 스윕만)"}, 404)
             return self._send(200, export.raw_zip(pts, st["id"], run_info(st)), "application/zip",
                               {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}{"_" + p if p else ""}_counts.zip"'})
+        if u.path in ("/api/lifetime", "/api/lifetime.csv"):   # 0.8.23: 신뢰성 모델 (끝난 결과에서 물어볼 때만 계산, 저장하지 않음)
+            st, _ = state_of(q)
+            if not st:
+                return self._json({"error": "없음"}, 404)
+            try:
+                rows = lifetime.sweep(raw_dir(st), st, lifetime.options({k: v[0] for k, v in q.items()}))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            if u.path == "/api/lifetime":
+                return self._json({"rows": rows})
+            text = "\ufeff" + lifetime.to_csv(rows, [a["param"] for a in st.get("axes") or []], export_fields.run_csv(run_info(st)), st["id"])
+            return self._send(200, text, "text/csv; charset=utf-8", {"Content-Disposition": f'attachment; filename="hbfsweep_{st["id"]}_lifetime.csv"'})
         if u.path == "/api/pointfile":
             st, _ = state_of(q)
             f = q.get("f", [""])[0]; p = q.get("p", [""])[0]

@@ -54,6 +54,7 @@ button:disabled,button.sec:disabled{background:#eceff4;border-color:#cfd5df;colo
 #upanel{position:absolute;right:20px;top:52px;z-index:8;width:min(440px,calc(100vw - 40px));max-height:75vh;overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:13px}
 #epanel{position:absolute;right:20px;top:52px;z-index:8;width:min(760px,calc(100vw - 40px));max-height:80vh;overflow:auto;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:16px;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:13px}
 #epanel h2{margin:0 0 6px}#epanel h3{margin:16px 0 4px}#epanel p{margin:4px 0}.ev{border-top:1px solid var(--line);padding:10px 0}.ev.on{box-shadow:inset 3px 0 0 var(--acc);padding-left:12px}.ev b{font-size:14px}.ev small{color:var(--sub);margin-left:8px}.ev .tag{color:var(--acc);font-weight:600}.ev dl{display:grid;grid-template-columns:92px 1fr;gap:4px 10px;margin:6px 0 0}.ev dt{color:var(--sub)}.ev dd{margin:0}
+#life{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}#life summary{cursor:pointer;font-weight:600}#life .lin{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}#life .btns{display:flex;gap:8px;margin:10px 0}#life .tbl{overflow-x:auto}#life ul{margin:6px 0;padding-left:18px}
 #upanel h2{margin:0 0 6px}#upanel ul{margin:2px 0 8px;padding-left:18px}#upanel pre{background:#f1f4f9;padding:8px;border-radius:4px;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto}#upanel code{background:#f1f4f9;padding:1px 4px;border-radius:3px}
 .qi{display:flex;gap:6px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}.qi>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.qi small{display:block;color:var(--sub)}
 .qs{padding:3px 9px!important;font-size:12px!important}
@@ -185,6 +186,7 @@ main>div:first-child section{scroll-padding-bottom:110px}
 <div id="charts"></div><div id="cards"></div>
 <div class="tbl" id="tbl"></div><div class="tbl" id="stTbl" style="display:none"></div>
 <div id="detail"></div>
+<details id="life" hidden><summary>신뢰성 모델 (HBF 수명 추정)</summary><div id="lifeB"></div></details>
 </section>
 <section style="margin-top:16px">
 <h2>그래프 합치기 (같은 인자로 돌린 1차원 스윕끼리)</h2>
@@ -704,7 +706,18 @@ function table(){markSel();const foc=document.activeElement&&document.activeElem
  CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" tabindex="0" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fx(v)}</td>`).join('')}<td class="st-${p.status}">${ST[p.status]||p.status}${m.iterations_extrapolated?` · 외삽 ${m.iterations_extrapolated}/${m.iterations_extrapolated+m.iterations_timed}회`:''}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
  $('tbl').innerHTML=h+'</table>';$('tbl').querySelectorAll('tr[data-i]').forEach(tr=>{tr.onclick=()=>{SEL=+tr.dataset.i;table();detail();};tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tr.onclick();}};if(foc&&foc.dataset.i===tr.dataset.i)tr.focus({preventScroll:true});});detail();
 }
-function detail(){
+// 0.8.23: 신뢰성 모델. 접혀 있고, 계산을 눌렀을 때만 서버가 블록별 횟수 파일을 읽음. 스윕이 바뀌면 결과만 지움
+const LF=[['read_limit','읽기 한계 (회/블록)',1000000],['pe_limit','P/E 한계 (회)',100000],['retention_h','Retention (시간)',24],['target_years','목표 수명 (년)',5]];let LFID=null;
+const lifeQ=()=>curQ()+LF.map(([k])=>`&${k}=${encodeURIComponent($('lf_'+k).value)}`).join('');
+const lifeT=d=>d>=365?`${(+(d/365).toPrecision(3)).toLocaleString()}년`:d>=1?`${+d.toPrecision(3)}일`:d>=1/24?`${+(d*24).toPrecision(3)}시간`:d>=1/1440?`${+(d*1440).toPrecision(3)}분`:`${+(d*86400).toPrecision(3)}초`;
+function lifeShow(){const ok=!!CUR&&CUR.points.some(p=>p.status==='done'&&p.metrics&&p.metrics.page_read_max!=null),id=CUR&&(CUR.device||'')+CUR.id;$('life').hidden=!ok;if(!ok||LFID===id)return;
+ if(!$('lifeR')){$('lifeB').innerHTML=`<ul><li>소자 값은 측정값이 아니라 가정값입니다. 나온 수명은 예측이 아니라 비교용으로만 쓰세요.</li><li>느린 설정일수록 읽기가 뜸해져 수명이 길게 나옵니다. 설정끼리는 토큰당 마모로 비교하세요.</li><li>실제 수명은 최다 블록과 전체 평균 사이로 봅니다. 최다 블록은 마모를 나누지 않을 때, 평균은 모든 블록이 똑같이 나눌 때입니다.</li><li>HBF에 쓰는 KV의 마모, 온도, Read Retry, Refresh로 느려지는 시간은 들어 있지 않습니다.</li></ul><div class="lin">${LF.map(([k,l,d])=>`<div><label for="lf_${k}">${l}</label><input id="lf_${k}" type="number" min="0" step="any" value="${d}"></div>`).join('')}</div><div class="btns"><button id="lifeGo">계산</button><button id="lifeCsv" class="sec" disabled>CSV</button></div><div id="lifeR" role="status"></div>`;
+  $('lifeGo').onclick=lifeRun;$('lifeCsv').onclick=()=>location.href='/api/lifetime.csv?'+lifeQ();LF.forEach(([k])=>$('lf_'+k).oninput=()=>{$('lifeR').innerHTML='';$('lifeCsv').disabled=true;});}
+ LFID=id;$('lifeR').innerHTML='';$('lifeCsv').disabled=true;}
+async function lifeRun(){const id=LFID;$('lifeR').textContent='계산 중';let j;try{j=await (await fetch('/api/lifetime?'+lifeQ())).json();}catch(e){j={error:String(e)};}if(LFID!==id)return;
+ if(j.error){$('lifeR').textContent=j.error;return;}const ax=CUR.axes.map(a=>a.param),w=v=>v==null?'–':(+v.toPrecision(3)).toLocaleString(),nt=j.rows.filter(r=>r.note);$('lifeCsv').disabled=!j.rows.some(r=>!r.error);
+ $('lifeR').innerHTML=`<div class="tbl"><table><tr><th>#</th>${ax.map(k=>`<th>${META.params[k].label}</th>`).join('')}<th>Refresh 간격</th><th>정하는 쪽</th><th>수명 (최다 블록)</th><th>수명 (전체 평균)</th><th>100만 토큰당 P/E (최다 블록)</th><th>100만 토큰당 P/E (평균)</th><th>목표에 필요한 P/E 한계</th></tr>`+j.rows.map(r=>`<tr><td>${r.i}</td>${ax.map(k=>`<td>${fx(r.params[k])}</td>`).join('')}`+(r.error?`<td colspan="7">${esc(r.error)}</td>`:`<td>${lifeT(r.refresh_h/24)}</td><td>${r.refresh_limited_by}</td><td>${lifeT(r.life_days_max_block)}</td><td>${lifeT(r.life_days_mean)}</td><td>${w(r.pe_per_mtoken_max_block)}</td><td>${w(r.pe_per_mtoken_mean)}</td><td>${w(r.pe_limit_needed)}</td>`)+'</tr>').join('')+'</table></div>'+(nt.length?`<ul>${nt.map(r=>`<li>점 ${r.i}: ${esc(r.note)}</li>`).join('')}</ul>`:'');}
+function detail(){lifeShow();
  const d=$('detail');if(SEL==null||!CUR){d.innerHTML='';return;}const p=CUR.points[SEL],m=p.metrics;
  let h=CUR.axes.length?`<b>점 #${p.i}</b> · `+Object.entries(p.params).map(([k,v])=>`${META.params[k].label} ${fmt(v)}`).join(' · '):`<b>${CUR.spec.basic_label||''}</b> · 시스템 ${CUR.spec.system||''} · 배치 ${CUR.spec.policy||CUR.spec.placement} · ${p.sec??''}초`;
  if(m&&m.iterations_timed!=null)h+=`<br>일찍 멈춤: 정밀 계산 ${m.iterations_timed}회, 외삽 ${m.iterations_extrapolated}회 (${fmt(m.extrapolated_ms)} ms). ${m.iterations_extrapolated?'시간과 에너지에 외삽한 값이 들어 있음':'조건에 닿지 않아 모두 계산함'}`;
