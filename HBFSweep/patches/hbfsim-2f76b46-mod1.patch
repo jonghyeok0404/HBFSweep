@@ -1,0 +1,464 @@
+diff --git a/HBFSWEEP_VARIANT b/HBFSWEEP_VARIANT
+new file mode 100644
+index 0000000..701b6e2
+--- /dev/null
++++ b/HBFSWEEP_VARIANT
+@@ -0,0 +1,2 @@
++2f76b46-mod1
++HBFSim 2f76b46 + 시간별 온도 기록, 건너뛴 반복 동안 온도 고정. 기본은 둘 다 꺼짐.
+diff --git a/src/host/hbf_controller.cpp b/src/host/hbf_controller.cpp
+index 50270ea..aefb5a7 100644
+--- a/src/host/hbf_controller.cpp
++++ b/src/host/hbf_controller.cpp
+@@ -622,7 +622,14 @@ double HbfStats::die_transaction_skew() const {
+         static_cast<double>(max_die_transactions) / avg_active_die_transactions;
+ }
+ 
+-HbfController::~HbfController() = default;
++HbfController::~HbfController() {
++    if (!thermal_trace_ || !thermal_trace_->started()) return;
++    try {
++        for (std::size_t i = 0; i < thermal_stacks_.size(); ++i) thermal_trace_to(i, stats_.finish_ns);
++    } catch (const std::exception& error) {
++        std::cerr << error.what() << '\n';
++    }
++}
+ HbfController::HbfController(HbfController&&) noexcept = default;
+ HbfController& HbfController::operator=(HbfController&&) noexcept = default;
+ 
+@@ -997,6 +1004,7 @@ HbfController::HbfController(HbfConfig config, AddressHeatmap* address_heatmap)
+         for (auto& stack : thermal_stacks_) thermal_reset_stack(stack);
+         stats_.thermal_enabled = true;
+         stats_.thermal_boot_temperature_c = thermal_boot_temperature_c_;
++        thermal_trace_ = physical::ThermalTrace::from_env("hbf", thermal_stacks_.size());
+     }
+ 
+     // The logical page table has the same entry density as its persistent
+@@ -9515,6 +9523,36 @@ void HbfController::thermal_advance(
+     node.clock_ns = target_ns;
+ }
+ 
++void HbfController::thermal_trace_to(std::size_t stack, double t_ns) {
++    const auto& node = thermal_stacks_.at(stack).node;
++    const double target_ns = std::max(t_ns, node.clock_ns);
++    for (double at_ns; (at_ns = thermal_trace_->next_ns(stack)) <= target_ns;) {
++        auto sample = node;
++        thermal_advance(sample, at_ns, false);
++        thermal_trace_->row(stack, sample.temperature_c, static_cast<int>(sample.mode));
++    }
++}
++
++void HbfController::thermal_hold_begin(double from_ns) {
++    thermal_held_.clear();
++    for (std::size_t i = 0; i < thermal_stacks_.size(); ++i) {
++        if (thermal_trace_) thermal_trace_to(i, from_ns);
++        thermal_advance(thermal_stacks_[i].node, from_ns, true);
++        thermal_held_.push_back(thermal_stacks_[i].node);
++    }
++}
++
++void HbfController::thermal_hold_end(double to_ns) {
++    for (std::size_t i = 0; i < thermal_held_.size(); ++i) {
++        auto& node = thermal_stacks_[i].node;
++        const double clock_ns = std::max(node.clock_ns, to_ns);
++        node = thermal_held_[i];
++        node.clock_ns = clock_ns;
++        if (thermal_trace_) thermal_trace_->skip_to(i, clock_ns);
++    }
++    thermal_held_.clear();
++}
++
+ void HbfController::thermal_reset_stack(ThermalStackState& stack) const {
+     stack.node = ThermalNodeState{};
+     stack.node.temperature_c = thermal_boot_temperature_c_;
+@@ -9555,6 +9593,7 @@ void HbfController::set_thermal_environment(
+             "HBF thermal environment must be finite with a positive resistance");
+     }
+     auto& state = thermal_stacks_.at(stack);
++    if (thermal_trace_) thermal_trace_to(stack, at_ns);
+     thermal_advance(state.node, at_ns, true);
+     state.boundary_c = boundary_c;
+     state.resistance_c_per_w = resistance_c_per_w;
+@@ -9625,6 +9664,7 @@ double HbfController::thermal_admit_host_command(
+     // The sensor is advanced to the admission instant before this work's
+     // own heat is considered: firmware reacts to already dissipated work,
+     // never to the command it is about to issue.
++    if (thermal_trace_) thermal_trace_to(stack, admitted_ns);
+     thermal_advance(node, admitted_ns, true);
+     if (node.mode == ThermalMode::Severe) {
+         // Section 9.2: with CATTRIP asserted the device deasserts AXI Ready
+@@ -9642,6 +9682,7 @@ double HbfController::thermal_admit_host_command(
+         const double gap = node.temperature_c - node.idle_c;
+         const double exit_ns = node.clock_ns + node.tau_ns * std::log(
+             gap / (config_.device.thermal_throttle_c - node.idle_c));
++        if (thermal_trace_) thermal_trace_to(stack, exit_ns);
+         thermal_advance(node, exit_ns, true);
+         if (node.mode == ThermalMode::Severe) {
+             // Closed-form rounding: the crossing is this instant.
+@@ -9722,11 +9763,16 @@ HbfController::ThermalAdmission HbfController::thermal_pace_media(
+ void HbfController::thermal_deposit_media(
+     std::size_t stack,
+     double at_ns,
+-    double energy_j) {
++    double energy_j,
++    physical::ThermalTrace::Work work) {
+     if (!config_.device.thermal_enabled || energy_j <= 0.0) {
+         return;
+     }
+     auto& node = thermal_stacks_.at(stack).node;
++    if (thermal_trace_) {
++        thermal_trace_to(stack, at_ns);
++        thermal_trace_->add(stack, work, energy_j);
++    }
+     thermal_advance(node, at_ns, true);
+     stats_.thermal_media_energy_j += energy_j;
+     if (thermal_passthrough_sink_ && energy_j != thermal_erase_energy_j_) {
+@@ -9780,10 +9826,11 @@ HbfController::ThermalAdmission HbfController::thermal_admit_media(
+     double energy_j,
+     std::uint64_t media_ops,
+     Breakdown& breakdown,
+-    std::vector<TraceSpan>* spans) {
++    std::vector<TraceSpan>* spans,
++    physical::ThermalTrace::Work work) {
+     const auto admission = thermal_pace_media(
+         stack, earliest_ns, energy_j, media_ops, breakdown, spans);
+-    thermal_deposit_media(stack, admission.ready_ns, energy_j);
++    thermal_deposit_media(stack, admission.ready_ns, energy_j, work);
+     return admission;
+ }
+ 
+@@ -10313,7 +10360,8 @@ double HbfController::schedule_buffered_program_page(
+         thermal_program_energy_j_,
+         1,
+         breakdown,
+-        spans).ready_ns;
++        spans,
++        physical::ThermalTrace::Work::Program).ready_ns;
+     const double command_done = schedule_command_path(
+         addr, earliest_ns, breakdown, spans, source, false);
+ 
+@@ -10509,7 +10557,8 @@ double HbfController::schedule_erase_block(
+         thermal_erase_energy_j_,
+         1,
+         breakdown,
+-        spans).ready_ns;
++        spans,
++        physical::ThermalTrace::Work::Erase).ready_ns;
+     const double command_done = schedule_command_path(
+         addr, earliest_ns, breakdown, spans, source, !auto_erase);
+     auto tsu = schedule_flash_transaction(
+diff --git a/src/host/hbf_controller.hpp b/src/host/hbf_controller.hpp
+index a79cde5..f4da076 100644
+--- a/src/host/hbf_controller.hpp
++++ b/src/host/hbf_controller.hpp
+@@ -7,6 +7,7 @@
+ #include "physical/hbf/hbf_device.hpp"
+ #include "physical/resource_calendar.hpp"
+ #include "physical/hbm/hbm_device.hpp"
++#include "physical/thermal_trace.hpp"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -930,6 +931,11 @@ public:
+     // cooling could not hold the stack before it served a command, so the
+     // call fails closed. A ceiling start keeps LTT and is never rebooted.
+     void thermal_boot_at(std::size_t stack, double temperature_c);
++    // Hold every stack's temperature and mode over [from_ns, to_ns]: used for
++    // a batch whose reads were left out, whose missing heat would otherwise
++    // read as cooling. begin/end enclose the batch.
++    void thermal_hold_begin(double from_ns);
++    void thermal_hold_end(double to_ns);
+     // Bytes every media read or program moves through the stack's base die
+     // (payload bytes at the media deposit instant). A cascaded package
+     // routes them through an HBM base die, which the sink heats.
+@@ -1967,6 +1973,12 @@ private:
+     // model is disabled. Runtime-only state: a restored persistent image
+     // boots at the idle steady-state temperature.
+     std::vector<ThermalStackState> thermal_stacks_;
++    // Optional temperature record (physical/thermal_trace.hpp); null when off.
++    std::unique_ptr<physical::ThermalTrace> thermal_trace_;
++    // Write every due sample of one stack up to t_ns, from copies of its
++    // node. Called before the node itself advances or its environment changes.
++    void thermal_trace_to(std::size_t stack, double t_ns);
++    std::vector<ThermalNodeState> thermal_held_;
+     ThermalPassthroughSink thermal_passthrough_sink_;
+     double thermal_idle_temperature_c_ = 0.0;
+     double thermal_boot_temperature_c_ = 0.0;
+@@ -2502,7 +2514,8 @@ private:
+     void thermal_deposit_media(
+         std::size_t stack,
+         double at_ns,
+-        double energy_j);
++        double energy_j,
++        physical::ThermalTrace::Work work = physical::ThermalTrace::Work::Read);
+     // Combined pace + deposit for single operations (programs, erases,
+     // internal reads) and page runs, where every counted page is media.
+     [[nodiscard]] ThermalAdmission thermal_admit_media(
+@@ -2511,7 +2524,8 @@ private:
+         double energy_j,
+         std::uint64_t media_ops,
+         Breakdown& breakdown,
+-        std::vector<TraceSpan>* spans);
++        std::vector<TraceSpan>* spans,
++        physical::ThermalTrace::Work work = physical::ThermalTrace::Work::Read);
+     void refresh_parallel_stats() const;
+ };
+ 
+diff --git a/src/physical/hbm/hbm_device.cpp b/src/physical/hbm/hbm_device.cpp
+index e33d8a5..b646cd9 100644
+--- a/src/physical/hbm/hbm_device.cpp
++++ b/src/physical/hbm/hbm_device.cpp
+@@ -495,6 +495,7 @@ HbmDevice::HbmDevice(HbmConfig config, AddressHeatmap* address_heatmap)
+         stats_.thermal_enabled = true;
+         stats_.thermal_boundary_temperature_c = thermal.ambient_c;
+         stats_.thermal_boot_temperature_c = thermal_nodes_.front().idle_c;
++        thermal_trace_ = ThermalTrace::from_env("hbm", thermal_nodes_.size());
+     }
+     refresh_parallel_stats();
+ }
+@@ -528,9 +529,52 @@ void HbmDevice::thermal_advance(ThermalNode& node, double t_ns, bool record) con
+     node.clock_ns = target_ns;
+ }
+ 
++HbmDevice::~HbmDevice() {
++    if (!thermal_trace_ || !thermal_trace_->started()) return;
++    try {
++        for (std::size_t i = 0; i < thermal_nodes_.size(); ++i) thermal_trace_to(i, stats_.finish_ns);
++    } catch (const std::exception& error) {
++        std::cerr << error.what() << '\n';
++    }
++}
++
++void HbmDevice::thermal_trace_to(std::size_t stack, double t_ns) {
++    const auto& node = thermal_nodes_.at(stack);
++    const auto target_ns = std::max(t_ns, node.clock_ns);
++    for (double at_ns; (at_ns = thermal_trace_->next_ns(stack)) <= target_ns;) {
++        auto sample = node;
++        thermal_advance(sample, at_ns, false);
++        thermal_trace_->row(stack, sample.temperature_c, 0);
++    }
++}
++
++void HbmDevice::thermal_hold_begin(double from_ns) {
++    thermal_held_.clear();
++    for (std::size_t i = 0; i < thermal_nodes_.size(); ++i) {
++        if (thermal_trace_) thermal_trace_to(i, from_ns);
++        thermal_advance(thermal_nodes_[i], from_ns, true);
++        thermal_held_.push_back(thermal_nodes_[i]);
++    }
++}
++
++void HbmDevice::thermal_hold_end(double to_ns) {
++    for (std::size_t i = 0; i < thermal_held_.size(); ++i) {
++        auto& node = thermal_nodes_[i];
++        const double clock_ns = std::max(node.clock_ns, to_ns);
++        node = thermal_held_[i];
++        node.clock_ns = clock_ns;
++        if (thermal_trace_) thermal_trace_->skip_to(i, clock_ns);
++    }
++    thermal_held_.clear();
++}
++
+ void HbmDevice::thermal_deposit(std::size_t stack, double at_ns, double energy_j, bool imported) {
+     if (thermal_nodes_.empty() || energy_j <= 0.0) return;
+     auto& node = thermal_nodes_.at(stack);
++    if (thermal_trace_) {
++        thermal_trace_to(stack, at_ns);
++        thermal_trace_->add(stack, ThermalTrace::Work::Other, energy_j);
++    }
+     thermal_advance(node, at_ns, true);
+     (imported ? stats_.thermal_imported_energy_j : stats_.thermal_energy_j) += energy_j;
+     node.temperature_c += energy_j / config_.thermal.capacitance_j_per_c;
+@@ -556,6 +600,7 @@ void HbmDevice::set_thermal_environment(
+     auto& node = thermal_nodes_.at(stack);
+     if (!std::isfinite(boundary_c) || !std::isfinite(resistance_c_per_w) || resistance_c_per_w <= 0.0)
+         throw std::runtime_error("HBM thermal environment must be finite with a positive resistance");
++    if (thermal_trace_) thermal_trace_to(stack, at_ns);
+     thermal_advance(node, at_ns, true);
+     node.boundary_c = boundary_c;
+     node.resistance_c_per_w = resistance_c_per_w;
+diff --git a/src/physical/hbm/hbm_device.hpp b/src/physical/hbm/hbm_device.hpp
+index 7a1c09e..4b8a752 100644
+--- a/src/physical/hbm/hbm_device.hpp
++++ b/src/physical/hbm/hbm_device.hpp
+@@ -2,6 +2,7 @@
+ #include "physical/physical_types.hpp"
+ #include "physical/hbm/hbm_config.hpp"
+ #include "physical/resource_calendar.hpp"
++#include "physical/thermal_trace.hpp"
+ 
+ #include <cstddef>
+ #include <cstdint>
+@@ -115,6 +116,9 @@ struct HbmStats {
+ class HbmDevice {
+ public:
+     explicit HbmDevice(HbmConfig config, AddressHeatmap* address_heatmap = nullptr);
++    ~HbmDevice();
++    HbmDevice(HbmDevice&&) noexcept = default;
++    HbmDevice& operator=(HbmDevice&&) noexcept = default;
+     [[nodiscard]] HbmAddress decode(std::uint64_t addr) const;
+     [[nodiscard]] std::uint64_t encode(const HbmAddress& addr) const;
+     [[nodiscard]] PhysicalCompletion issue(const PhysicalRequest& request);
+@@ -149,6 +153,9 @@ public:
+     // Package boot: an untouched stack takes the temperature the package's
+     // idle steady state gives it. Fails closed once the stack has served.
+     void thermal_boot_at(std::size_t stack, double temperature_c);
++    // See HbfController::thermal_hold_begin.
++    void thermal_hold_begin(double from_ns);
++    void thermal_hold_end(double to_ns);
+     // Heat that is not this device's traffic: the base-die PHY energy of
+     // bytes an HBF stack moves through this stack in a cascaded package.
+     void thermal_deposit_imported(std::size_t stack, double at_ns, double energy_j);
+@@ -237,6 +244,10 @@ private:
+         double tau_ns = 0.0;
+     };
+     std::vector<ThermalNode> thermal_nodes_;
++    // Optional temperature record (physical/thermal_trace.hpp); null when off.
++    std::unique_ptr<ThermalTrace> thermal_trace_;
++    void thermal_trace_to(std::size_t stack, double t_ns);
++    std::vector<ThermalNode> thermal_held_;
+     double thermal_read_energy_j_per_byte_ = 0.0;
+     double thermal_write_energy_j_per_byte_ = 0.0;
+     void thermal_advance(ThermalNode& node, double t_ns, bool record) const;
+diff --git a/src/physical/simulation_session.cpp b/src/physical/simulation_session.cpp
+index adad906..6444a50 100644
+--- a/src/physical/simulation_session.cpp
++++ b/src/physical/simulation_session.cpp
+@@ -1340,6 +1340,18 @@ SimulationBatchResult SimulationSession::run_batch(
+         throw SimulationInputError(error.what());
+     }
+ 
++    // A caller that leaves a batch's reads out and gives it an estimated
++    // duration names its only frontier "hold/...": the thermal nodes keep
++    // their state across the batch. Not part of upstream HBFSim.
++    const bool thermal_hold = options.frontier && options.frontier->size() == 1 &&
++        options.frontier->front().starts_with("hold/");
++    if (thermal_hold && package_)
++        throw SimulationInputError("a thermal hold does not support the package thermal model");
++    if (thermal_hold) {
++        if (hbf_) hbf_->thermal_hold_begin(completed_frontier_ns_);
++        if (hbm_) hbm_->thermal_hold_begin(completed_frontier_ns_);
++    }
++
+     for (std::size_t slot = 0; slot < options.observe.size(); ++slot) {
+         const auto found = local_index.find(options.observe[slot]);
+         if (found == local_index.end() || observed_slot[found->second] != transactions.size())
+@@ -1642,6 +1654,10 @@ SimulationBatchResult SimulationSession::run_batch(
+     completed_frontier_ns_ = result.blocking_finish_ns;
+     issued_work_frontier_ns_ = std::max(
+         issued_work_frontier_ns_, result.finish_ns);
++    if (thermal_hold) {
++        if (hbf_) hbf_->thermal_hold_end(completed_frontier_ns_);
++        if (hbm_) hbm_->thermal_hold_end(completed_frontier_ns_);
++    }
+     finalize_batch(result, hbf_read_engine_before);
+     return result;
+ }
+diff --git a/src/physical/thermal_trace.hpp b/src/physical/thermal_trace.hpp
+new file mode 100644
+index 0000000..de4c02e
+--- /dev/null
++++ b/src/physical/thermal_trace.hpp
+@@ -0,0 +1,102 @@
++#pragma once
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <cstdint>
++#include <cstdlib>
++#include <fstream>
++#include <iostream>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++namespace hbfsim::physical {
++
++// Optional temperature-versus-time record of the lumped thermal nodes. Not
++// part of upstream HBFSim. Off unless HBFSIM_THERMAL_TRACE names an output
++// prefix; HBFSIM_THERMAL_TRACE_MS sets the sampling interval in simulated
++// milliseconds (default 1). HBF rows go to <prefix>.hbf.csv and HBM rows to
++// <prefix>.hbm.csv; a second device of a tier in one process gets .2, .3 ...
++//
++// The owner samples copies of its nodes, so recording never moves, splits or
++// rounds the governor's own state. Each row is the state at one grid instant
++// plus the work deposited since the stack's previous row. A deposit counts at
++// the instant the engine heats the node: command issue, never earlier than
++// that stack's previous deposit. Rows of one stack are in time order; rows of
++// different stacks interleave.
++class ThermalTrace {
++public:
++    enum class Work : std::uint8_t { Read, Program, Erase, Other };
++
++    static std::unique_ptr<ThermalTrace> from_env(const std::string& tier, std::size_t stacks) {
++        const char* prefix = std::getenv("HBFSIM_THERMAL_TRACE");
++        if (prefix == nullptr || *prefix == '\0' || stacks == 0) return nullptr;
++        double interval_ms = 1.0;
++        if (const char* text = std::getenv("HBFSIM_THERMAL_TRACE_MS"); text != nullptr && *text != '\0') {
++            char* end = nullptr;
++            interval_ms = std::strtod(text, &end);
++            if (*end != '\0' || !std::isfinite(interval_ms) || interval_ms <= 0.0)
++                throw std::runtime_error("HBFSIM_THERMAL_TRACE_MS must be a positive number of milliseconds");
++        }
++        return std::unique_ptr<ThermalTrace>(new ThermalTrace(prefix, tier, stacks, interval_ms * 1e6));
++    }
++
++    [[nodiscard]] double next_ns(std::size_t stack) const {
++        return static_cast<double>(stacks_[stack].samples) * interval_ns_;
++    }
++    void add(std::size_t stack, Work work, double energy_j) {
++        auto& s = stacks_[stack];
++        ++s.work[static_cast<std::size_t>(work)];
++        s.energy_j += energy_j;
++        started_ = true;
++    }
++    // Writes the row at next_ns(stack) and moves to the next grid instant.
++    // mode: 0 normal, 1 light throttle, 2 severe throttle (HBM has no governor: 0).
++    void row(std::size_t stack, double temperature_c, int mode) {
++        if (!out_.is_open()) open();
++        auto& s = stacks_[stack];
++        out_ << next_ns(stack) * 1e-6 << ',' << stack << ',' << temperature_c << ',' << mode;
++        if (hbf_) out_ << ',' << s.work[0] << ',' << s.work[1] << ',' << s.work[2];
++        // Flushed so a driver can follow the temperature while the run goes on.
++        out_ << ',' << s.energy_j << '\n' << std::flush;
++        s = Stack{s.samples + 1};
++        if (!out_) throw std::runtime_error("cannot write thermal trace: " + path_);
++    }
++    // Leave the grid instants up to t_ns out of the record, with the work
++    // deposited since the last row: a held interval was not simulated.
++    void skip_to(std::size_t stack, double t_ns) {
++        stacks_[stack] = Stack{std::max(stacks_[stack].samples,
++            static_cast<std::uint64_t>(std::floor(t_ns / interval_ns_)) + 1)};
++    }
++    // False until the first deposit, so a device that only described itself
++    // leaves no file.
++    [[nodiscard]] bool started() const { return started_; }
++
++private:
++    struct Stack {
++        std::uint64_t samples = 0;
++        std::uint64_t work[4] = {};
++        double energy_j = 0.0;
++    };
++    ThermalTrace(std::string prefix, const std::string& tier, std::size_t stacks, double interval_ns)
++        : path_(std::move(prefix) + "." + tier), hbf_(tier == "hbf"), interval_ns_(interval_ns), stacks_(stacks) {}
++    void open() {
++        static std::atomic<int> opened[2] = {0, 0};
++        const int count = ++opened[hbf_ ? 0 : 1];
++        path_ += (count > 1 ? "." + std::to_string(count) : std::string()) + ".csv";
++        out_.open(path_, std::ios::trunc);
++        if (!out_) throw std::runtime_error("cannot open thermal trace: " + path_);
++        out_.precision(10);
++        out_ << (hbf_ ? "time_ms,stack,temperature_c,mode,page_reads,page_programs,block_erases,energy_j\n"
++                      : "time_ms,stack,temperature_c,mode,energy_j\n");
++    }
++    std::string path_;
++    bool hbf_ = false;
++    bool started_ = false;
++    double interval_ns_ = 0.0;
++    std::vector<Stack> stacks_;
++    std::ofstream out_;
++};
++
++}  // namespace hbfsim::physical

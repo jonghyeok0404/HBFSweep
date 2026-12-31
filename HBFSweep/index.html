@@ -296,13 +296,20 @@ function estHtml(w,b){const k=JSON.stringify(b),E=EST[w];
 // 0.8.15: 엔진 고르기. 이전 엔진이면 아무 키도 보내지 않아 기록과 실험 키가 전과 같음
 const simC=v=>META.hbfsim_choices.find(c=>c.id===v)||META.hbfsim_choices[0];
 const simOf=sp=>sp&&sp.hbfsim?sp.hbfsim+':'+sp.hbf_stack:'';
-const simKeys=i=>{const v=$(i).value;if(!v)return {};const [hbfsim,hbf_stack]=v.split(':');return {hbfsim,hbf_stack};};
+const simKeys=i=>{const v=$(i).value;if(!v)return {};const [hbfsim,hbf_stack]=v.split(':');return {hbfsim,hbf_stack,...esKeys(i)};};
+// 0.8.21: 일찍 멈춤 (HBFSim 수정판에서만 보임). 끄면 키를 보내지 않음
+const ES=[['window','반복 수',20,1],['temp_c','온도 폭 (°C)',1,.1],['rate_pct','반복 시간 차이 (%)',1,.1],['margin_c','제한 온도 여유 (°C)',2,.5]];
+const esKeys=i=>$(i+'Es').checked&&!$(i+'EsBox').hidden?{early_stop:Object.fromEntries(ES.map(([k])=>[k,$(i+'Es_'+k).value]))}:{};
+function esFill(i,o){$(i+'Es').checked=!!o;ES.forEach(([k,,d])=>$(i+'Es_'+k).value=(o||{})[k]??d);$(i+'Es').onchange();}
+function esInit(i){const b=document.createElement('div');b.id=i+'EsBox';b.hidden=true;
+ b.innerHTML=`<label class="mode" style="margin:6px 0 0;font-size:12.5px"><input type="checkbox" id="${i}Es" style="width:auto">일찍 멈춤: 온도와 속도가 일정해지면 나머지는 외삽</label><div id="${i}EsOpt" hidden><div class="row2">${ES.map(([k,l,d,s])=>`<div><label>${l}</label><input id="${i}Es_${k}" type="number" min="0" step="${s}" value="${d}"></div>`).join('')}</div><div class="note">최근 반복이 이 조건을 모두 만족하고, 열 시정수(열저항 × 열용량)보다 길고, 처리 중인 요청이 그대로일 때 정밀 계산을 멈춥니다. 요청이 바뀌면 다시 계산합니다. 간단 요청과 전체 구동에서만 되고 횟수 기록과는 함께 쓸 수 없습니다.</div></div>`;
+ $(i+'Note').after(b);$(i+'Es').onchange=()=>{$(i+'EsOpt').hidden=!$(i+'Es').checked;};}
 const simDef=(v,k)=>simC(v).defaults[k]??META.params[k].default;
 // 0.8.19: 엔진 버전 옆에 FlashLab이 그 커밋을 올린 날짜 (engine_dates.py)
 const verDate=v=>{if(!v)return '–';const d=META.engine_dates[v.slice(0,7)];return `${v} (${d?(v.includes('-')?'원본 ':'')+d:'날짜 모름'})`;};
 const simText=sp=>sp&&sp.hbfsim?` · HBF 스택 ${sp.hbf_stack==='1024'?'1,024':sp.hbf_stack} 뱅크`:'';
-function simNote(i){const v=$(i).value;$(i+'Note').textContent=!v?'지금까지의 결과와 같은 엔진입니다.':v.endsWith(':1024')?'새 엔진이 싣고 나온 기본 스택입니다. 뱅크가 4배이고 열저항이 낮아 이전 결과와 숫자가 달라집니다.':'엔진만 새 버전이고 스택은 이전과 같아, 이전 엔진과 견줄 때 씁니다.';}
-function simInit(){['bsim','dsim'].forEach(i=>{META.hbfsim_choices.forEach(c=>{const o=new Option(c.label+(c.ok?'':' (설치 안 됨: 설치를 다시 실행)'),c.id);o.disabled=!c.ok;$(i).add(o);});let was='';
+function simNote(i){const v=$(i).value,mod=!!simC(v).mod;$(i+'EsBox').hidden=!mod;$(i+'Note').textContent=mod?'원본에 스택 온도 기록만 더한 엔진입니다. 1 ms마다 점 폴더의 thermal.hbf.csv, thermal.hbm.csv에 남고 결과값은 원본과 같습니다.':!v?'지금까지의 결과와 같은 엔진입니다.':v.endsWith(':1024')?'새 엔진이 싣고 나온 기본 스택입니다. 뱅크가 4배이고 열저항이 낮아 이전 결과와 숫자가 달라집니다.':'엔진만 새 버전이고 스택은 이전과 같아, 이전 엔진과 견줄 때 씁니다.';}
+function simInit(){['bsim','dsim'].forEach(i=>{esInit(i);META.hbfsim_choices.forEach(c=>{const o=new Option(c.label+(c.ok?'':' (설치 안 됨: 설치를 다시 실행)'),c.id);o.disabled=!c.ok;$(i).add(o);});let was='';
  $(i).onchange=()=>{const v=$(i).value;if(i==='dsim')Object.keys(META.params).forEach(k=>{if(+$('f_'+k).value===simDef(was,k))$('f_'+k).value=simDef(v,k);});was=v;simNote(i);};simNote(i);});}
 // 0.8.17: ServeLoop 고르기. 원본이면 키를 보내지 않아 기록과 실험 키가 전과 같음
 const slKeys=i=>$(i).value?{serveloop:$(i).value}:{};
@@ -327,13 +334,13 @@ function fillForm(){if(!CUR)return;const sp=CUR.spec,basic=sp.mode==='basic',mis
  document.querySelector(`.tab[data-m=${basic?'basic':'dev'}]`).click();
  if(!CUR.device||CUR.device===META.device)set('workers',sp.workers);
  const rq=sp.request_mode==='paper'?'snapshot':sp.request_mode;
- if(basic){set('bmodel',sp.model,'AI 모델');set('bwork',sp.workload,'워크로드');const bm=[...document.querySelectorAll('input[name=bm]')].find(x=>x.value===sp.basic_mode);if(bm)bm.checked=true;else miss.push('메모리 구성');set('bsim',simOf(sp),'시뮬레이션 엔진');$('bsim').onchange();set('bsl',sp.serveloop||'','ServeLoop 버전');$('bsl').onchange();
+ if(basic){set('bmodel',sp.model,'AI 모델');set('bwork',sp.workload,'워크로드');const bm=[...document.querySelectorAll('input[name=bm]')].find(x=>x.value===sp.basic_mode);if(bm)bm.checked=true;else miss.push('메모리 구성');set('bsim',simOf(sp),'시뮬레이션 엔진');$('bsim').onchange();esFill('bsim',sp.early_stop);set('bsl',sp.serveloop||'','ServeLoop 버전');$('bsl').onchange();
   set('bkind',rq,'시뮬레이션 종류');$('bkind').onchange();set('bcost',sp.sim_cost,'시뮬레이션 코스트');set('bscen',sp.scenario,'엔진 시나리오');
   axis('bsp',['bs0','bs1','bs2'],CUR.axes[0]);if(CUR.axes[0])axis('bsp2',['bt0','bt1','bt2'],CUR.axes[1]);$('bt0').dispatchEvent(new Event('input'));cnt('bcount');}
  else{set('model',sp.model,'AI 모델');$('model').onchange();set('policy',sp.policy,'HBM 배치');set('rqmode',rq,'요청 방식');$('rqmode').onchange();set('dcost',sp.sim_cost,'시뮬레이션 코스트');set('dwork',sp.workload,'워크로드');set('dscen',sp.scenario,'엔진 시나리오');set('kvcold',sp.kv_cold,'HBM이 차면 KV를');
   Object.entries({full_n:'full_requests',srate:'sample_rate',eng_steps:'engine_steps',eng_batch:'engine_batch',stream_n:'stream_requests',snap_out:'snap_output_tokens',snap_suf:'snap_suffix_tokens',peak:'peak_tflops',eff:'efficiency'}).forEach(([i,k])=>set(i,sp[k]));
   const q=sp.requests||{},ro=sp.router||{};set('rq_count',q.count);set('rq_prompt',q.prompt);set('rq_output',q.output);set('rq_rate',q.rate);set('r_hot',ro.hot_experts);set('r_mass',ro.hot_mass);set('r_alpha',ro.alpha);
-  set('dsim',simOf(sp),'시뮬레이션 엔진');$('dsim').onchange();set('dsl',sp.serveloop||'','ServeLoop 버전');$('dsl').onchange();Object.keys(META.params).forEach(k=>set('f_'+k,(sp.fixed||{})[k]??simDef($('dsim').value,k)));[0,1].forEach(i=>axis(`a${i}p`,[`a${i}s`,`a${i}e`,`a${i}t`],CUR.axes[i]));if(!CUR.axes[1])['s','e','t'].forEach(x=>$('a1'+x).value='');set('dchart',sp.chart||'');cnt('dcount');}
+  set('dsim',simOf(sp),'시뮬레이션 엔진');$('dsim').onchange();esFill('dsim',sp.early_stop);set('dsl',sp.serveloop||'','ServeLoop 버전');$('dsl').onchange();Object.keys(META.params).forEach(k=>set('f_'+k,(sp.fixed||{})[k]??simDef($('dsim').value,k)));[0,1].forEach(i=>axis(`a${i}p`,[`a${i}s`,`a${i}e`,`a${i}t`],CUR.axes[i]));if(!CUR.axes[1])['s','e','t'].forEach(x=>$('a1'+x).value='');set('dchart',sp.chart||'');cnt('dcount');}
  const w=basic?'b':'d',m=$(basic?'bmsg':'msg');memCheck(w);setTimeout(()=>runEst(w));
  m.style.color=miss.length?'':'var(--ok)';m.textContent=miss.length?`설정을 채웠지만 그대로 옮기지 못한 항목이 있습니다: ${miss.join(', ')}. 확인한 뒤 실행하세요.`:'설정을 채웠습니다. 확인한 뒤 실행을 누르세요.';}
 // 지난 스윕 목록: id 대신 날짜와 설정 이름으로 보임
@@ -677,12 +684,13 @@ function table(){markSel();const foc=document.activeElement&&document.activeElem
  const ax=CUR.axes.map(a=>a.param),cols=['ttft_ms','tpot_decode_ms','tpot_ms','hbm_accesses','hbf_accesses','hbf_page_programs','hbf_avg_writes_per_page','hbf_block_erases','erase_mean','erase_std','erase_max','total_power_w','hbf_dyn_power_w','hbm_dyn_power_w'].concat(CUR.points.some(p=>p.metrics&&p.metrics.hbf_peak_c!=null)?['hbf_peak_c','hbm_peak_c']:[]);
  const ml=Object.fromEntries(META.metrics);
  let h=`<table><tr><th>#</th>${ax.map(k=>`<th>${META.params[k].label}</th>`).join('')}<th>상태</th>${cols.map(k=>`<th>${mname(ml[k])}</th>`).join('')}<th>초</th><th>CPU 초</th></tr>`;
- CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" tabindex="0" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fx(v)}</td>`).join('')}<td class="st-${p.status}">${ST[p.status]||p.status}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
+ CUR.points.forEach(p=>{const m=p.metrics||{};h+=`<tr data-i="${p.i}" tabindex="0" class="${p.i===SEL?'sel':''}"><td>${p.i}</td>${p.coord.map(v=>`<td>${fx(v)}</td>`).join('')}<td class="st-${p.status}">${ST[p.status]||p.status}${m.iterations_extrapolated?` · 외삽 ${m.iterations_extrapolated}/${m.iterations_extrapolated+m.iterations_timed}회`:''}</td>${cols.map(k=>`<td>${fmt(m[k])}</td>`).join('')}<td>${p.sec??''}</td><td>${p.usage?p.usage.cpu_s:''}</td></tr>`;});
  $('tbl').innerHTML=h+'</table>';$('tbl').querySelectorAll('tr[data-i]').forEach(tr=>{tr.onclick=()=>{SEL=+tr.dataset.i;table();detail();};tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tr.onclick();}};if(foc&&foc.dataset.i===tr.dataset.i)tr.focus({preventScroll:true});});detail();
 }
 function detail(){
  const d=$('detail');if(SEL==null||!CUR){d.innerHTML='';return;}const p=CUR.points[SEL],m=p.metrics;
  let h=CUR.axes.length?`<b>점 #${p.i}</b> · `+Object.entries(p.params).map(([k,v])=>`${META.params[k].label} ${fmt(v)}`).join(' · '):`<b>${CUR.spec.basic_label||''}</b> · 시스템 ${CUR.spec.system||''} · 배치 ${CUR.spec.policy||CUR.spec.placement} · ${p.sec??''}초`;
+ if(m&&m.iterations_timed!=null)h+=`<br>일찍 멈춤: 정밀 계산 ${m.iterations_timed}회, 외삽 ${m.iterations_extrapolated}회 (${fmt(m.extrapolated_ms)} ms). ${m.iterations_extrapolated?'시간과 에너지에 외삽한 값이 들어 있음':'조건에 닿지 않아 모두 계산함'}`;
  if(p.placement)h+=`<br>HBM 배치: 가중치 HBM ${fmt(p.placement.weights_hbm/2**30)} GiB / HBF ${fmt(p.placement.weights_hbf/2**30)} GiB · KV용 HBM ${fmt(p.placement.kv_pool_hbm/2**30)} GiB`;
  if(p.actual)h+=`<br>실제 HBF 용량 ${fmt(p.actual.hbf_capacity_gib_actual)} GiB · 채널 ${p.actual.hbf_channels} × 채널당 die ${p.actual.hbf_dies_per_channel} · 블록 ${p.actual.hbf_total_blocks.toLocaleString()}개 · 폴더 ${CUR.dir}/p${String(p.i).padStart(3,'0')}`;
  if(p.error)h+=`<pre>${p.error.replace(/</g,'&lt;')}</pre>`;

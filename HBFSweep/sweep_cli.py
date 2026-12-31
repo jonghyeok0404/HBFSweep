@@ -60,7 +60,8 @@ def main():
     ap.add_argument("--y", nargs=4, metavar=("PARAM", "START", "END", "STEP"))
     ap.add_argument("--metric", default="tpot")
     ap.add_argument("--fixed", nargs="*", default=[], metavar="PARAM=VALUE")
-    ap.add_argument("--hbfsim", default="", choices=["", "1d0d196"], help="엔진: 비우면 이전 엔진, 1d0d196 = 새 엔진 (FlashLab 2026-12-22)")
+    ap.add_argument("--hbfsim", default="", choices=["", "1d0d196", "2f76b46-mod1", "1d0d196-mod1"], help="엔진: 비우면 이전 엔진, 1d0d196 = 새 엔진 (FlashLab 2026-12-22), -mod1 = 시간별 온도 기록 수정판")
+    ap.add_argument("--early-stop", nargs="*", metavar="NAME=VALUE", help="수정판에서 온도와 속도가 일정해지면 나머지를 외삽. 값: window=20 temp_c=1 rate_pct=1 margin_c=2")
     ap.add_argument("--hbf-stack", default="1024", choices=["1024", "256"], help="새 엔진의 HBF 스택: 1024 = 새 기본 스택, 256 = 이전 스택")
     ap.add_argument("--serveloop", default="", choices=["", "7d5d7a4-mod1"], help="ServeLoop: 비우면 원본, 7d5d7a4-mod1 = 수정판 (원본 FlashLab 2026-10-31, 재계산 목표에 이미 만든 토큰 포함)")
     ap.add_argument("--requests", default="4,256,16", help="간단 요청일 때: 개수,입력토큰,출력토큰")
@@ -127,7 +128,9 @@ def main():
                 "kv_cold": a.kv_cold, "full_requests": a.full_requests, "sample_rate": a.sample_rate, "peak_tflops": a.peak_tflops, "efficiency": a.efficiency, "workers": a.workers,
                 "requests": {"count": n, "prompt": pr, "output": out, "rate": a.rate}, "axes": axes, "fixed": fixed}
         if a.hbfsim:
-            body.update(hbfsim=a.hbfsim, hbf_stack=a.hbf_stack)
+            body.update(hbfsim=a.hbfsim, hbf_stack="256" if a.hbfsim == "2f76b46-mod1" else a.hbf_stack)
+        if a.early_stop is not None:
+            body.update(early_stop=dict(x.split("=", 1) for x in a.early_stop) or True)
         if a.serveloop:
             body.update(serveloop=a.serveloop)
         try:
